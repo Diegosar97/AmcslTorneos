@@ -1,0 +1,227 @@
+"""
+Bloque 3: Equipos, entrenadores y jugadores.
+
+Reglas destacadas:
+- Un equipo pertenece a un único deporte. Tiene un Dueño (User con rol Dueño).
+- Logo del equipo: obligatorio, ≤ 5 MB, formatos JPG/JPEG/PNG/WEBP, se
+  redimensiona a máximo 1024x1024 al guardar.
+- Entrenadores: vinculados a un deporte y a uno o varios equipos del mismo
+  deporte (coherencia obligatoria).
+- Jugadores:
+  - Son cuentas propias, independientes de quien las crea.
+  - Tienen fecha de nacimiento (edad calculada, NO es estadística).
+  - Posición restringida al catálogo del deporte.
+  - Pueden pertenecer a equipos de deportes distintos, pero NO a dos del mismo.
+  - Si salen de un equipo, la cuenta queda sin equipo; son buscables e invitables.
+"""
+from datetime import date
+
+from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.db import models
+
+from accounts.models import ROLE_DUENO, ROLE_ENTRENADOR, ROLE_JUGADOR
+from catalogos.models import Deporte, Posicion
+from core.models import SoftDeleteModel
+
+
+# -- helpers de imágenes ------------------------------------------------------
+ALLOWED_IMAGE_EXTS = {"jpg", "jpeg", "png", "webp"}
+
+
+def validate_image(file_obj):
+    if file_obj is None:
+        return
+    ext = (file_obj.name.rsplit(".", 1)[-1] or "").lower()
+    if ext not in ALLOWED_IMAGE_EXTS:
+        raise ValidationError("Formato de imagen no permitido. Use JPG, PNG o WEBP.")
+    max_bytes = settings.MAX_IMAGE_SIZE_MB * 1024 * 1024
+    if file_obj.size > max_bytes:
+        raise ValidationError(f"La imagen excede {settings.MAX_IMAGE_SIZE_MB} MB.")
+
+
+def resize_to_max(image_field, max_side=1024):
+    """Redimensiona a max_side x max_side manteniendo proporción, si excede."""
+    try:
+        from PIL import Image
+    except ImportError:
+        return
+    if not image_field:
+        return
+    img = Image.open(image_field.path)
+    if img.width <= max_side and img.height <= max_side:
+        return
+    img.thumbnail((max_side, max_side))
+    img.save(image_field.path)
+
+
+# -- Equipo -------------------------------------------------------------------
+class Equipo(SoftDeleteModel):
+    nombre = models.CharField(max_length=100)
+    deporte = models.ForeignKey(Deporte, on_delete=models.PROTECT, related_name="equipos")
+    logo = models.ImageField(upload_to="equipos/logos/", validators=[validate_image])
+    anio_inauguracion = models.PositiveSmallIntegerField(null=True, blank=True)
+
+    dueno = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="equipos_como_dueno",
+    )
+
+    class Meta:
+        unique_together = ("deporte", "nombre")
+
+    def __str__(self):
+        return f"{self.nombre} ({self.deporte.nombre})"
+
+    def cantidad_jugadores(self) -> int:
+        """Tamaño del plantel calculado desde PertenenciaJugador activa."""
+        return self.pertenencias.filter(activo=True).count()
+
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        if self.logo:
+            resize_to_max(self.logo, 1024)
+
+
+# -- Entrenador ---------------------------------------------------------------
+TIPOS_ENTRENAMIENTO = [
+    ("FISICO", "Físico"),
+    ("TECNICO", "Técnico"),
+    ("AMBOS", "Ambos"),
+]
+
+
+class Entrenador(SoftDeleteModel):
+    """
+    La cuenta User ya existe (creada por el flujo de alta). Entrenador es el
+    perfil deportivo asociado: guarda deporte, foto, tipo y los equipos a los
+    que dirige (todos del mismo deporte).
+    """
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="perfil_entrenador",
+    )
+    deporte = models.ForeignKey(Deporte, on_delete=models.PROTECT, related_name="entrenadores")
+    tipo_entrenamiento = models.CharField(max_length=10, choices=TIPOS_ENTRENAMIENTO)
+    foto = models.ImageField(upload_to="entrenadores/fotos/", validators=[validate_image])
+
+    equipos = models.ManyToManyField(Equipo, related_name="entrenadores", blank=True)
+
+    def __str__(self):
+        return f"Entrenador {self.user.nombre} ({self.deporte.nombre})"
+
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        if self.foto:
+            resize_to_max(self.foto, 1024)
+
+    def asociar_equipo(self, equipo: Equipo):
+        if equipo.deporte_id != self.deporte_id:
+            raise ValidationError(
+                "El equipo pertenece a un deporte distinto al del entrenador."
+            )
+        self.equipos.add(equipo)
+
+
+# -- Jugador ------------------------------------------------------------------
+class Jugador(SoftDeleteModel):
+    """
+    Perfil deportivo de un jugador. La cuenta (User) está ligada 1-1.
+    La pertenencia a un equipo se modela con `PertenenciaJugador` para
+    permitir histórico y múltiples deportes simultáneos.
+    """
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="perfil_jugador",
+    )
+    deporte = models.ForeignKey(Deporte, on_delete=models.PROTECT, related_name="jugadores")
+    fecha_nacimiento = models.DateField()
+    posicion = models.ForeignKey(Posicion, on_delete=models.PROTECT, related_name="jugadores")
+    genero = models.CharField(
+        max_length=15,
+        choices=[("MASCULINO", "Masculino"), ("FEMENINO", "Femenino"), ("OTRO", "Otro")],
+        default="MASCULINO",
+    )
+
+    def __str__(self):
+        return f"Jugador {self.user.nombre}"
+
+    def clean(self):
+        # Coherencia: la posición debe ser del mismo deporte del jugador
+        if self.posicion and self.deporte and self.posicion.deporte_id != self.deporte_id:
+            raise ValidationError("La posición no pertenece al deporte del jugador.")
+
+    def edad_en(self, fecha: date) -> int:
+        fn = self.fecha_nacimiento
+        return fecha.year - fn.year - ((fecha.month, fecha.day) < (fn.month, fn.day))
+
+    @property
+    def edad_actual(self) -> int:
+        return self.edad_en(date.today())
+
+
+class PertenenciaJugador(SoftDeleteModel):
+    """
+    Vínculo jugador ↔ equipo. Se conserva historial: al salir, queda
+    `activo=False` con `fecha_salida` poblada.
+
+    Regla: un jugador no puede tener dos pertenencias activas a equipos del
+    mismo deporte simultáneamente.
+    """
+    jugador = models.ForeignKey(Jugador, on_delete=models.PROTECT, related_name="pertenencias")
+    equipo = models.ForeignKey(Equipo, on_delete=models.PROTECT, related_name="pertenencias")
+    fecha_ingreso = models.DateField(auto_now_add=True)
+    fecha_salida = models.DateField(null=True, blank=True)
+    activo = models.BooleanField(default=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["jugador", "activo"])]
+
+    def clean(self):
+        if self.equipo.deporte_id != self.jugador.deporte_id:
+            # El jugador puede practicar varios deportes, pero el registro
+            # Jugador en este MVP es 1-por-deporte. Si el equipo es de otro
+            # deporte, debe existir otro registro Jugador para ese deporte.
+            raise ValidationError(
+                "El equipo es de un deporte distinto al del perfil de jugador. "
+                "Crea un perfil de jugador para ese deporte."
+            )
+        if self.activo:
+            # Evitar dos pertenencias activas al mismo deporte
+            colisiones = PertenenciaJugador.objects.filter(
+                jugador=self.jugador,
+                equipo__deporte=self.equipo.deporte,
+                activo=True,
+            ).exclude(pk=self.pk)
+            if colisiones.exists():
+                raise ValidationError(
+                    "El jugador ya pertenece a otro equipo del mismo deporte."
+                )
+
+
+# -- Invitaciones a jugadores sin equipo --------------------------------------
+class InvitacionJugador(SoftDeleteModel):
+    """
+    Un Dueño invita a un Jugador sin equipo a unirse a su equipo.
+    El Jugador debe aceptar para que la pertenencia se active.
+    """
+    ESTADOS = [
+        ("PENDIENTE", "Pendiente"),
+        ("ACEPTADA", "Aceptada"),
+        ("RECHAZADA", "Rechazada"),
+        ("CANCELADA", "Cancelada"),
+    ]
+    equipo = models.ForeignKey(Equipo, on_delete=models.PROTECT, related_name="invitaciones")
+    jugador = models.ForeignKey(Jugador, on_delete=models.PROTECT, related_name="invitaciones")
+    invitado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    estado = models.CharField(max_length=10, choices=ESTADOS, default="PENDIENTE")
+    respondida_en = models.DateTimeField(null=True, blank=True)
+
+    def clean(self):
+        if self.equipo.deporte_id != self.jugador.deporte_id:
+            raise ValidationError(
+                "El equipo y el jugador pertenecen a deportes distintos."
+            )

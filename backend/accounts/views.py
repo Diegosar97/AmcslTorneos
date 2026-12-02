@@ -1,0 +1,224 @@
+"""Vistas de autenticación y ciclo de vida de cuenta."""
+from django.contrib.auth import authenticate
+from django.utils import timezone
+from rest_framework import status
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+from rest_framework_simplejwt.tokens import RefreshToken
+
+from .emails import send_activation_email, send_login_alert, send_password_reset_email
+from .models import OneTimeToken, TokenPurpose, User
+from .serializers import (
+    ActivateAccountSerializer,
+    LoginSerializer,
+    PasswordResetConfirmSerializer,
+    PasswordResetRequestSerializer,
+    RegisterSerializer,
+    RoleSelectSerializer,
+    UserPublicSerializer,
+)
+
+
+def _tokens_for(user: User, rol_activo: str | None = None) -> dict:
+    refresh = RefreshToken.for_user(user)
+    if rol_activo:
+        refresh["rol_activo"] = rol_activo
+    access = refresh.access_token
+    if rol_activo:
+        access["rol_activo"] = rol_activo
+    return {"access": str(access), "refresh": str(refresh)}
+
+
+class RegisterView(APIView):
+    """Autoregistro público (Organizador o Dueño de equipo)."""
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        ser = RegisterSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        user = ser.save()
+        return Response(
+            {"user": UserPublicSerializer(user).data, "mensaje": "Cuenta creada. Puedes iniciar sesión."},
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class LoginView(APIView):
+    """
+    Login con email + password. Si es correcto, devuelve la lista de roles
+    para que el cliente muestre el selector (ver Bloque 1).
+    """
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        ser = LoginSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        email = ser.validated_data["email"].lower()
+        password = ser.validated_data["password"]
+
+        try:
+            user = User.objects.get(email__iexact=email)
+        except User.DoesNotExist:
+            # No filtramos info: respuesta genérica
+            return Response({"detail": "Credenciales inválidas."}, status=status.HTTP_401_UNAUTHORIZED)
+
+        if user.is_locked:
+            minutes = int((user.locked_until - timezone.now()).total_seconds() // 60) + 1
+            return Response(
+                {"detail": f"Cuenta bloqueada. Intenta de nuevo en {minutes} minutos."},
+                status=status.HTTP_423_LOCKED,
+            )
+
+        auth_user = authenticate(request, username=email, password=password)
+        if auth_user is None or not auth_user.is_active:
+            user.register_failed_login()
+            if user.is_locked:
+                send_login_alert(user)
+            return Response({"detail": "Credenciales inválidas."}, status=status.HTTP_401_UNAUTHORIZED)
+
+        user.reset_failed_login()
+
+        return Response({
+            "user": UserPublicSerializer(user).data,
+            "roles": user.role_codes(),  # el cliente debe pedir selectRole si hay >=1
+        })
+
+
+class SelectRoleView(APIView):
+    """
+    Segundo paso del login: el cliente envía email+password otra vez junto al
+    rol elegido, y devolvemos los JWT con `rol_activo` embebido.
+    Esto sigue el Bloque 1 ("el usuario debe elegir uno para continuar").
+    """
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        ser = LoginSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        rol_ser = RoleSelectSerializer(data=request.data)
+        rol_ser.is_valid(raise_exception=True)
+
+        email = ser.validated_data["email"].lower()
+        password = ser.validated_data["password"]
+        rol = rol_ser.validated_data["rol"]
+
+        user = authenticate(request, username=email, password=password)
+        if user is None or not user.is_active:
+            return Response({"detail": "Credenciales inválidas."}, status=status.HTTP_401_UNAUTHORIZED)
+        if user.is_locked:
+            return Response({"detail": "Cuenta bloqueada."}, status=status.HTTP_423_LOCKED)
+        if not user.has_role(rol):
+            return Response({"detail": "No tienes ese rol."}, status=status.HTTP_403_FORBIDDEN)
+
+        tokens = _tokens_for(user, rol_activo=rol)
+        return Response({
+            "user": UserPublicSerializer(user).data,
+            "rol_activo": rol,
+            **tokens,
+        })
+
+
+class SwitchRoleView(APIView):
+    """Cambio de rol activo sin cerrar sesión (Bloque 1)."""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        rol = request.data.get("rol")
+        if not rol or not request.user.has_role(rol):
+            return Response({"detail": "No tienes ese rol."}, status=status.HTTP_403_FORBIDDEN)
+        tokens = _tokens_for(request.user, rol_activo=rol)
+        return Response({"rol_activo": rol, **tokens})
+
+
+class MeView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        rol_activo = getattr(request.auth, "payload", {}).get("rol_activo") if request.auth else None
+        return Response({
+            "user": UserPublicSerializer(request.user).data,
+            "rol_activo": rol_activo,
+        })
+
+
+class ActivateView(APIView):
+    """Activación de cuenta creada por un tercero (define contraseña)."""
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        ser = ActivateAccountSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        try:
+            tk = OneTimeToken.objects.select_related("user").get(
+                token=ser.validated_data["token"],
+                purpose=TokenPurpose.ACTIVATION,
+            )
+        except OneTimeToken.DoesNotExist:
+            return Response({"detail": "El link no es válido."}, status=status.HTTP_400_BAD_REQUEST)
+
+        if not tk.is_valid:
+            return Response(
+                {"detail": "El link no es válido.", "expirado": True},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        user = tk.user
+        user.set_password(ser.validated_data["password"])
+        user.is_active = True
+        user.save()
+        tk.consume()
+        return Response({"detail": "Cuenta activada. Ya puedes iniciar sesión."})
+
+
+class ResendActivationView(APIView):
+    """Reemite el link de activación si expiró."""
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        email = (request.data.get("email") or "").lower()
+        try:
+            user = User.objects.get(email__iexact=email, is_active=False)
+        except User.DoesNotExist:
+            # Respuesta genérica, sin filtrar
+            return Response({"detail": "Si existe la cuenta, se envió un nuevo enlace."})
+        send_activation_email(user)
+        return Response({"detail": "Si existe la cuenta, se envió un nuevo enlace."})
+
+
+class PasswordResetRequestView(APIView):
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        ser = PasswordResetRequestSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        try:
+            user = User.objects.get(email__iexact=ser.validated_data["email"])
+            send_password_reset_email(user)
+        except User.DoesNotExist:
+            pass  # respuesta uniforme
+        return Response({"detail": "Si existe la cuenta, se envió un enlace de restablecimiento."})
+
+
+class PasswordResetConfirmView(APIView):
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        ser = PasswordResetConfirmSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        try:
+            tk = OneTimeToken.objects.select_related("user").get(
+                token=ser.validated_data["token"],
+                purpose=TokenPurpose.PASSWORD_RESET,
+            )
+        except OneTimeToken.DoesNotExist:
+            return Response({"detail": "El link no es válido."}, status=status.HTTP_400_BAD_REQUEST)
+
+        if not tk.is_valid:
+            return Response({"detail": "El link expiró o ya se usó."}, status=status.HTTP_400_BAD_REQUEST)
+
+        user = tk.user
+        user.set_password(ser.validated_data["password"])
+        user.save()
+        tk.consume()
+        return Response({"detail": "Contraseña actualizada."})

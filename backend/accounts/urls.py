@@ -1,0 +1,20 @@
+from django.urls import path
+from rest_framework_simplejwt.views import TokenRefreshView
+
+from . import views
+
+urlpatterns = [
+    path("register/", views.RegisterView.as_view(), name="register"),
+    path("login/", views.LoginView.as_view(), name="login"),
+    path("select-role/", views.SelectRoleView.as_view(), name="select-role"),
+    path("switch-role/", views.SwitchRoleView.as_view(), name="switch-role"),
+    path("me/", views.MeView.as_view(), name="me"),
+
+    path("activate/", views.ActivateView.as_view(), name="activate"),
+    path("activate/resend/", views.ResendActivationView.as_view(), name="activate-resend"),
+
+    path("password/reset/", views.PasswordResetRequestView.as_view(), name="password-reset"),
+    path("password/reset/confirm/", views.PasswordResetConfirmView.as_view(), name="password-reset-confirm"),
+
+    path("token/refresh/", TokenRefreshView.as_view(), name="token-refresh"),
+]
