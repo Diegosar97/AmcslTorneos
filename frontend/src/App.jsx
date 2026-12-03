@@ -21,6 +21,7 @@ import EquipoDetailPage from "./pages/EquipoDetailPage.jsx";
 import JugadoresPage from "./pages/JugadoresPage.jsx";
 import EntrenadoresPage from "./pages/EntrenadoresPage.jsx";
 import InvitacionesPage from "./pages/InvitacionesPage.jsx";
+import InscripcionesPage from "./pages/InscripcionesPage.jsx";
 
 import CatalogosPage from "./pages/CatalogosPage.jsx";
 
@@ -153,6 +154,17 @@ export default function App() {
           <RequireAuth role="JUGADOR">
             <Layout>
               <InvitacionesPage />
+            </Layout>
+          </RequireAuth>
+        }
+      />
+
+      <Route
+        path="/inscripciones"
+        element={
+          <RequireAuth role="DUENO">
+            <Layout>
+              <InscripcionesPage />
             </Layout>
           </RequireAuth>
         }

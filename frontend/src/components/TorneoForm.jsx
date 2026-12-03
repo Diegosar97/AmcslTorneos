@@ -4,6 +4,7 @@ import {
   Alert,
   Button,
   Card,
+  DatePicker,
   Field,
   Input,
   Loading,
@@ -12,6 +13,12 @@ import {
 } from "./ui.jsx";
 import { api } from "../api/client";
 import { colombiaLocalToIso, isoToColombiaLocal } from "../utils/datetime";
+import {
+  hasErrors,
+  numberInteger,
+  numberMin,
+  required,
+} from "../utils/validation.js";
 
 export const FORMATOS = [
   { value: "ELIMINACION_SIMPLE", label: "Eliminación simple" },
@@ -19,6 +26,23 @@ export const FORMATOS = [
   { value: "LIGA", label: "Liga todos contra todos" },
   { value: "GRUPOS_ELIM", label: "Grupos + eliminatoria" },
   { value: "SUIZO", label: "Suizo" },
+];
+
+export const CAMPOS_TORNEO = [
+  "nombre",
+  "descripcion",
+  "deporte",
+  "categoria_genero",
+  "restringir_genero",
+  "rango_edad",
+  "formato",
+  "fecha_inicio",
+  "fecha_fin",
+  "valor_inscripcion",
+  "maximo_equipos",
+  "minimo_jugadores_por_equipo",
+  "limite_jugadores_por_equipo",
+  "cierre_plantilla_dias",
 ];
 
 const EMPTY = {
@@ -33,9 +57,12 @@ const EMPTY = {
   fecha_fin: "",
   valor_inscripcion: "0",
   maximo_equipos: 8,
+  minimo_jugadores_por_equipo: 0,
   limite_jugadores_por_equipo: "",
   cierre_plantilla_dias: 3,
 };
+
+const EMPTY_FIELD_ERRORS = {};
 
 function toFormState(initial) {
   if (!initial) return { ...EMPTY };
@@ -51,6 +78,7 @@ function toFormState(initial) {
     fecha_fin: isoToColombiaLocal(initial.fecha_fin),
     valor_inscripcion: initial.valor_inscripcion ?? "0",
     maximo_equipos: initial.maximo_equipos ?? 8,
+    minimo_jugadores_por_equipo: initial.minimo_jugadores_por_equipo ?? 0,
     limite_jugadores_por_equipo: initial.limite_jugadores_por_equipo ?? "",
     cierre_plantilla_dias: initial.cierre_plantilla_dias ?? 3,
   };
@@ -67,8 +95,12 @@ export default function TorneoForm({
   submitLabel = "Crear torneo (Borrador)",
   submitting = false,
   error = "",
+  fieldErrors = EMPTY_FIELD_ERRORS,
 }) {
   const [form, setForm] = useState(() => toFormState(initial));
+  const [errors, setErrors] = useState({});
+  const [serverErrors, setServerErrors] = useState({});
+  const [clearedFields, setClearedFields] = useState({});
   const [deportes, setDeportes] = useState([]);
   const [generos, setGeneros] = useState([]);
   const [rangos, setRangos] = useState([]);
@@ -99,17 +131,102 @@ export default function TorneoForm({
     };
   }, []);
 
+  useEffect(() => {
+    setServerErrors(fieldErrors || EMPTY_FIELD_ERRORS);
+    setClearedFields({});
+  }, [fieldErrors]);
+
   function setValue(field, value) {
     setForm((current) => ({ ...current, [field]: value }));
+    setErrors((current) => ({ ...current, [field]: "" }));
+    setClearedFields((current) => ({ ...current, [field]: true }));
+  }
+
+  function validate() {
+    const nextErrors = {
+      nombre: required(form.nombre, "El nombre del torneo es obligatorio."),
+      descripcion: required(form.descripcion, "La descripción es obligatoria."),
+      deporte: required(form.deporte, "Selecciona un deporte."),
+      categoria_genero: required(form.categoria_genero, "Selecciona una categoría de género."),
+      rango_edad: required(form.rango_edad, "Selecciona un rango de edad."),
+      formato: required(form.formato, "Selecciona un formato."),
+      fecha_inicio: required(form.fecha_inicio, "La fecha de inicio es obligatoria."),
+      fecha_fin: required(form.fecha_fin, "La fecha de fin es obligatoria."),
+      valor_inscripcion:
+        required(form.valor_inscripcion, "El valor de inscripción es obligatorio.") ||
+        numberMin(form.valor_inscripcion, 0, "El valor no puede ser negativo."),
+      maximo_equipos:
+        required(form.maximo_equipos, "El máximo de equipos es obligatorio.") ||
+        numberInteger(form.maximo_equipos, "Ingresa un número entero.") ||
+        numberMin(form.maximo_equipos, 2, "Debe ser al menos 2."),
+      minimo_jugadores_por_equipo:
+        required(
+          form.minimo_jugadores_por_equipo,
+          "El mínimo de jugadores es obligatorio."
+        ) ||
+        numberInteger(
+          form.minimo_jugadores_por_equipo,
+          "Ingresa un número entero."
+        ) ||
+        numberMin(
+          form.minimo_jugadores_por_equipo,
+          0,
+          "No puede ser negativo."
+        ),
+      limite_jugadores_por_equipo:
+        numberInteger(
+          form.limite_jugadores_por_equipo,
+          "Ingresa un número entero."
+        ) ||
+        numberMin(
+          form.limite_jugadores_por_equipo,
+          1,
+          "Debe ser al menos 1."
+        ),
+      cierre_plantilla_dias:
+        required(
+          form.cierre_plantilla_dias,
+          "El cierre de plantilla es obligatorio."
+        ) ||
+        numberInteger(form.cierre_plantilla_dias, "Ingresa un número entero.") ||
+        numberMin(form.cierre_plantilla_dias, 0, "No puede ser negativo."),
+    };
+
+    if (
+      !nextErrors.minimo_jugadores_por_equipo &&
+      !nextErrors.limite_jugadores_por_equipo &&
+      form.limite_jugadores_por_equipo !== "" &&
+      Number(form.minimo_jugadores_por_equipo) >
+        Number(form.limite_jugadores_por_equipo)
+    ) {
+      nextErrors.minimo_jugadores_por_equipo =
+        "El mínimo no puede ser mayor que el límite por equipo.";
+    }
+
+    if (
+      !nextErrors.fecha_inicio &&
+      !nextErrors.fecha_fin &&
+      new Date(form.fecha_fin) < new Date(form.fecha_inicio)
+    ) {
+      nextErrors.fecha_fin =
+        "La fecha de finalización no puede ser anterior a la de inicio.";
+    }
+
+    return nextErrors;
   }
 
   function handleSubmit(event) {
     event.preventDefault();
+    const nextErrors = validate();
+    setErrors(nextErrors);
+    if (hasErrors(nextErrors)) return;
+
     const payload = {
       ...form,
       fecha_inicio: colombiaLocalToIso(form.fecha_inicio),
       fecha_fin: colombiaLocalToIso(form.fecha_fin),
       maximo_equipos: Number(form.maximo_equipos),
+      minimo_jugadores_por_equipo: Number(form.minimo_jugadores_por_equipo),
       cierre_plantilla_dias: Number(form.cierre_plantilla_dias),
       valor_inscripcion: form.valor_inscripcion === "" ? "0" : form.valor_inscripcion,
     };
@@ -121,10 +238,15 @@ export default function TorneoForm({
     onSubmit(payload);
   }
 
+  const displayErrors = { ...errors };
+  Object.entries(serverErrors).forEach(([field, message]) => {
+    if (!clearedFields[field] && message) displayErrors[field] = message;
+  });
+
   if (loading) return <Loading label="Cargando catálogos…" />;
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-5">
+    <form onSubmit={handleSubmit} noValidate className="space-y-5">
       {loadError ? <Alert tone="danger">{loadError}</Alert> : null}
       {error ? <Alert tone="danger">{error}</Alert> : null}
 
@@ -139,7 +261,7 @@ export default function TorneoForm({
           </div>
         </div>
         <div className="space-y-4 p-5">
-          <Field label="Nombre" required>
+          <Field label="Nombre" required error={displayErrors.nombre}>
             <Input
               value={form.nombre}
               onChange={(event) => setValue("nombre", event.target.value)}
@@ -147,7 +269,7 @@ export default function TorneoForm({
               required
             />
           </Field>
-          <Field label="Descripción" required>
+          <Field label="Descripción" required error={displayErrors.descripcion}>
             <Textarea
               value={form.descripcion}
               onChange={(event) => setValue("descripcion", event.target.value)}
@@ -156,7 +278,7 @@ export default function TorneoForm({
             />
           </Field>
           <div className="grid gap-4 md:grid-cols-2">
-            <Field label="Deporte" required>
+            <Field label="Deporte" required error={displayErrors.deporte}>
               <Select
                 value={form.deporte}
                 onChange={(event) => setValue("deporte", event.target.value)}
@@ -170,7 +292,7 @@ export default function TorneoForm({
                 ))}
               </Select>
             </Field>
-            <Field label="Formato" required>
+            <Field label="Formato" required error={displayErrors.formato}>
               <Select
                 value={form.formato}
                 onChange={(event) => setValue("formato", event.target.value)}
@@ -182,7 +304,11 @@ export default function TorneoForm({
                 ))}
               </Select>
             </Field>
-            <Field label="Categoría de género" required>
+            <Field
+              label="Categoría de género"
+              required
+              error={displayErrors.categoria_genero}
+            >
               <Select
                 value={form.categoria_genero}
                 onChange={(event) => setValue("categoria_genero", event.target.value)}
@@ -196,7 +322,7 @@ export default function TorneoForm({
                 ))}
               </Select>
             </Field>
-            <Field label="Rango de edad" required>
+            <Field label="Rango de edad" required error={displayErrors.rango_edad}>
               <Select
                 value={form.rango_edad}
                 onChange={(event) => setValue("rango_edad", event.target.value)}
@@ -241,20 +367,29 @@ export default function TorneoForm({
           </div>
         </div>
         <div className="grid gap-4 p-5 md:grid-cols-2">
-          <Field label="Fecha y hora de inicio (hora Colombia)" required>
-            <Input
-              type="datetime-local"
+          <Field
+            label="Fecha y hora de inicio (hora Colombia)"
+            required
+            error={displayErrors.fecha_inicio}
+          >
+            <DatePicker
+              mode="datetime"
               value={form.fecha_inicio}
-              onChange={(event) => setValue("fecha_inicio", event.target.value)}
-              required
+              onChange={(value) => setValue("fecha_inicio", value)}
+              placeholder="Selecciona fecha y hora"
             />
           </Field>
-          <Field label="Fecha y hora de fin (hora Colombia)" required>
-            <Input
-              type="datetime-local"
+          <Field
+            label="Fecha y hora de fin (hora Colombia)"
+            required
+            error={displayErrors.fecha_fin}
+          >
+            <DatePicker
+              mode="datetime"
               value={form.fecha_fin}
-              onChange={(event) => setValue("fecha_fin", event.target.value)}
-              required
+              onChange={(value) => setValue("fecha_fin", value)}
+              min={form.fecha_inicio || undefined}
+              placeholder="Selecciona fecha y hora"
             />
           </Field>
         </div>
@@ -271,7 +406,12 @@ export default function TorneoForm({
           </div>
         </div>
         <div className="grid gap-4 p-5 md:grid-cols-2">
-          <Field label="Valor de inscripción" hint="Informativo, en pesos." required>
+          <Field
+            label="Valor de inscripción"
+            hint="Informativo, en pesos."
+            required
+            error={displayErrors.valor_inscripcion}
+          >
             <Input
               type="number"
               step="0.01"
@@ -281,7 +421,7 @@ export default function TorneoForm({
               required
             />
           </Field>
-          <Field label="Máximo de equipos" required>
+          <Field label="Máximo de equipos" required error={displayErrors.maximo_equipos}>
             <Input
               type="number"
               min={2}
@@ -290,7 +430,27 @@ export default function TorneoForm({
               required
             />
           </Field>
-          <Field label="Límite de jugadores por equipo" hint="Opcional.">
+          <Field
+            label="Mínimo de jugadores por equipo"
+            hint="0 = sin mínimo."
+            required
+            error={displayErrors.minimo_jugadores_por_equipo}
+          >
+            <Input
+              type="number"
+              min={0}
+              value={form.minimo_jugadores_por_equipo}
+              onChange={(event) =>
+                setValue("minimo_jugadores_por_equipo", event.target.value)
+              }
+              required
+            />
+          </Field>
+          <Field
+            label="Límite de jugadores por equipo"
+            hint="Opcional."
+            error={displayErrors.limite_jugadores_por_equipo}
+          >
             <Input
               type="number"
               min={1}
@@ -299,7 +459,11 @@ export default function TorneoForm({
               placeholder="Sin límite"
             />
           </Field>
-          <Field label="Cierre de plantilla (días antes del inicio)" required>
+          <Field
+            label="Cierre de plantilla (días antes del inicio)"
+            required
+            error={displayErrors.cierre_plantilla_dias}
+          >
             <Input
               type="number"
               min={0}

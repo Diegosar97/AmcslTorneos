@@ -105,6 +105,10 @@ class Torneo(SoftDeleteModel):
         help_text="Valor informativo de la inscripción.",
     )
     maximo_equipos = models.PositiveSmallIntegerField()
+    minimo_jugadores_por_equipo = models.PositiveSmallIntegerField(
+        default=0,
+        help_text="Mínimo de jugadores en plantilla para aceptar la inscripción. 0 = sin mínimo.",
+    )
     limite_jugadores_por_equipo = models.PositiveSmallIntegerField(null=True, blank=True)
 
     # Cierre de plantilla = N días antes del inicio
@@ -136,6 +140,13 @@ class Torneo(SoftDeleteModel):
             raise ValidationError("La fecha de finalización no puede ser anterior a la de inicio.")
         if self.maximo_equipos is not None and self.maximo_equipos < 2:
             raise ValidationError("El máximo de equipos debe ser al menos 2.")
+        if (
+            self.limite_jugadores_por_equipo is not None
+            and self.minimo_jugadores_por_equipo > self.limite_jugadores_por_equipo
+        ):
+            raise ValidationError(
+                "El mínimo de jugadores no puede ser mayor que el límite por equipo."
+            )
 
     # -- Máquina de estados --
     def transitar(self, nuevo_estado: str, *, user=None):
@@ -245,3 +256,73 @@ class ReglaDesempate(SoftDeleteModel):
             raise ValidationError("Diferencia requiere estadísticas X e Y.")
         if self.tipo == TipoReglaDesempate.FAIR_PLAY and not self.estadistica_x:
             raise ValidationError("Fair play requiere indicar la estadística.")
+
+
+# -- Inscripciones de equipos a torneos ---------------------------------------
+class InscripcionTorneo(SoftDeleteModel):
+    """
+    Vínculo entre un equipo y un torneo. Puede originarse por invitación del
+    organizador o por solicitud del dueño del equipo.
+    """
+
+    class Origen(models.TextChoices):
+        INVITACION = "INVITACION", "Invitación del organizador"
+        SOLICITUD = "SOLICITUD", "Solicitud del dueño"
+
+    class Estado(models.TextChoices):
+        PENDIENTE = "PENDIENTE", "Pendiente"
+        ACEPTADA = "ACEPTADA", "Aceptada"
+        RECHAZADA = "RECHAZADA", "Rechazada"
+        CANCELADA = "CANCELADA", "Cancelada"
+
+    torneo = models.ForeignKey(
+        Torneo, on_delete=models.CASCADE, related_name="inscripciones"
+    )
+    equipo = models.ForeignKey(
+        "equipos.Equipo", on_delete=models.PROTECT, related_name="inscripciones_torneo"
+    )
+    origen = models.CharField(max_length=12, choices=Origen.choices)
+    estado = models.CharField(
+        max_length=12, choices=Estado.choices, default=Estado.PENDIENTE
+    )
+    creado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="inscripciones_creadas",
+    )
+    respondida_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="inscripciones_respondidas",
+    )
+    respondida_en = models.DateTimeField(null=True, blank=True)
+    motivo = models.CharField(max_length=255, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["torneo", "equipo"],
+                condition=models.Q(estado__in=["PENDIENTE", "ACEPTADA"]),
+                name="unique_inscripcion_activa_torneo_equipo",
+            )
+        ]
+        indexes = [
+            models.Index(fields=["torneo", "estado"]),
+            models.Index(fields=["equipo", "estado"]),
+        ]
+
+    def __str__(self):
+        return f"{self.equipo.nombre} → {self.torneo.nombre} ({self.estado})"
+
+    def clean(self):
+        if (
+            self.equipo_id
+            and self.torneo_id
+            and self.equipo.deporte_id != self.torneo.deporte_id
+        ):
+            raise ValidationError(
+                "El equipo pertenece a un deporte distinto al del torneo."
+            )

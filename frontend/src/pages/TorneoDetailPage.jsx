@@ -38,6 +38,14 @@ import {
 import { api } from "../api/client";
 import { formatCo } from "../utils/datetime";
 import { FORMATOS } from "../components/TorneoForm.jsx";
+import TorneoInscripciones from "../components/TorneoInscripciones.jsx";
+import {
+  hasErrors,
+  numberInteger,
+  numberMin,
+  parseApiErrors,
+  required,
+} from "../utils/validation.js";
 
 const ESTADOS = [
   { value: "BORRADOR", label: "Borrador", short: "Borrador", tone: "neutral" },
@@ -98,6 +106,8 @@ export default function TorneoDetailPage() {
 
   const [statModal, setStatModal] = useState({ open: false, editing: null, ...EMPTY_STAT });
   const [statSaving, setStatSaving] = useState(false);
+  const [statErrors, setStatErrors] = useState({});
+  const [statError, setStatError] = useState("");
 
   const [reglaForm, setReglaForm] = useState({
     tipo: "PUNTOS",
@@ -106,6 +116,8 @@ export default function TorneoDetailPage() {
     estadistica_y: "",
   });
   const [reglaSaving, setReglaSaving] = useState(false);
+  const [reglaErrors, setReglaErrors] = useState({});
+  const [reconocimientoErrors, setReconocimientoErrors] = useState({});
 
   const [deleteInfo, setDeleteInfo] = useState(null);
   const [deleting, setDeleting] = useState(false);
@@ -153,6 +165,14 @@ export default function TorneoDetailPage() {
 
   function abrirNuevaStat() {
     setStatModal({ open: true, editing: null, ...EMPTY_STAT });
+    setStatErrors({});
+    setStatError("");
+  }
+
+  function cerrarStat() {
+    setStatModal({ open: false, editing: null, ...EMPTY_STAT });
+    setStatErrors({});
+    setStatError("");
   }
 
   function abrirEditarStat(estadistica) {
@@ -163,14 +183,29 @@ export default function TorneoDetailPage() {
       tipo_dato: estadistica.tipo_dato,
       ambito: estadistica.ambito,
     });
+    setStatErrors({});
+    setStatError("");
   }
 
   function setStatValue(field, value) {
     setStatModal((current) => ({ ...current, [field]: value }));
+    setStatErrors((current) => ({ ...current, [field]: "" }));
+    setStatError("");
   }
 
   async function guardarStat(event) {
     event.preventDefault();
+    const nextErrors = {
+      nombre: required(statModal.nombre, "El nombre de la estadística es obligatorio."),
+      tipo_dato: required(statModal.tipo_dato, "Selecciona un tipo de dato."),
+      ambito: required(statModal.ambito, "Selecciona un ámbito."),
+    };
+    setStatErrors(nextErrors);
+    if (hasErrors(nextErrors)) {
+      setStatError("");
+      return;
+    }
+    setStatError("");
     setStatSaving(true);
     const payload = {
       nombre: statModal.nombre,
@@ -186,11 +221,17 @@ export default function TorneoDetailPage() {
         toast.success("Estadística agregada.");
       }
       setStatModal({ open: false, editing: null, ...EMPTY_STAT });
+      setStatErrors({});
       await load();
     } catch (err) {
-      const message =
-        Object.values(err.response?.data || {}).flat().join(" ") ||
-        "No se pudo guardar la estadística.";
+      const { fieldErrors, general } = parseApiErrors(err.response?.data, [
+        "nombre",
+        "tipo_dato",
+        "ambito",
+      ]);
+      setStatErrors(fieldErrors);
+      const message = general || "No se pudo guardar la estadística.";
+      setStatError(message);
       toast.error(message);
     } finally {
       setStatSaving(false);
@@ -199,34 +240,50 @@ export default function TorneoDetailPage() {
 
   async function agregarRegla(event) {
     event.preventDefault();
+    const nextErrors = {
+      orden:
+        required(reglaForm.orden, "El orden es obligatorio.") ||
+        numberInteger(reglaForm.orden, "Ingresa un número entero.") ||
+        numberMin(reglaForm.orden, 1, "El orden debe ser al menos 1."),
+    };
+    if (reglaForm.tipo === "DIFERENCIA" || reglaForm.tipo === "FAIR_PLAY") {
+      nextErrors.estadistica_x = required(
+        reglaForm.estadistica_x,
+        "Selecciona la estadística requerida para esta regla."
+      );
+    }
+    if (reglaForm.tipo === "DIFERENCIA") {
+      nextErrors.estadistica_y = required(
+        reglaForm.estadistica_y,
+        "La diferencia requiere dos estadísticas (X e Y)."
+      );
+    }
+    setReglaErrors(nextErrors);
+    if (hasErrors(nextErrors)) return;
+
     setReglaSaving(true);
     const payload = { tipo: reglaForm.tipo, orden: Number(reglaForm.orden) };
     if (reglaForm.tipo === "DIFERENCIA" || reglaForm.tipo === "FAIR_PLAY") {
-      if (!reglaForm.estadistica_x) {
-        toast.error("Selecciona la estadística requerida para esta regla.");
-        setReglaSaving(false);
-        return;
-      }
       payload.estadistica_x = Number(reglaForm.estadistica_x);
     }
     if (reglaForm.tipo === "DIFERENCIA") {
-      if (!reglaForm.estadistica_y) {
-        toast.error("La diferencia requiere dos estadísticas (X e Y).");
-        setReglaSaving(false);
-        return;
-      }
       payload.estadistica_y = Number(reglaForm.estadistica_y);
     }
     try {
       await api.post(`/torneos/torneos/${id}/reglas-desempate/`, payload);
       toast.success("Regla de desempate agregada.");
       setReglaForm({ tipo: "PUNTOS", orden: reglas.length + 2, estadistica_x: "", estadistica_y: "" });
+      setReglaErrors({});
       await load();
     } catch (err) {
-      const message =
-        err.response?.data?.detail ||
-        Object.values(err.response?.data || {}).flat().join(" ") ||
-        "No se pudo agregar la regla.";
+      const { fieldErrors, general } = parseApiErrors(err.response?.data, [
+        "tipo",
+        "orden",
+        "estadistica_x",
+        "estadistica_y",
+      ]);
+      setReglaErrors(fieldErrors);
+      const message = general || "No se pudo agregar la regla.";
       toast.error(message);
     } finally {
       setReglaSaving(false);
@@ -267,6 +324,7 @@ export default function TorneoDetailPage() {
   }
 
   async function guardarReconocimiento(field, value) {
+    setReconocimientoErrors((current) => ({ ...current, [field]: "" }));
     try {
       await api.patch(`/torneos/torneos/${id}/`, {
         [field]: value === "" ? null : Number(value),
@@ -274,7 +332,14 @@ export default function TorneoDetailPage() {
       toast.success("Reconocimiento actualizado.");
       await load();
     } catch (err) {
-      toast.error(err.response?.data?.detail || "No se pudo actualizar el reconocimiento.");
+      const { fieldErrors, general } = parseApiErrors(err.response?.data, [
+        field,
+      ]);
+      setReconocimientoErrors((current) => ({
+        ...current,
+        [field]: fieldErrors[field] || "",
+      }));
+      toast.error(general || "No se pudo actualizar el reconocimiento.");
     }
   }
 
@@ -351,7 +416,11 @@ export default function TorneoDetailPage() {
         <div className="grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-4">
           <Fact icon={CalendarDays} label="Inicio" value={formatCo(torneo.fecha_inicio)} />
           <Fact icon={Clock} label="Fin" value={formatCo(torneo.fecha_fin)} />
-          <Fact icon={Users} label="Cupos" value={`Máximo ${torneo.maximo_equipos} equipos`} />
+          <Fact
+            icon={Users}
+            label="Cupos"
+            value={`${torneo.inscripciones_aceptadas}/${torneo.maximo_equipos} equipos`}
+          />
           <Fact
             icon={Wallet}
             label="Inscripción"
@@ -430,6 +499,10 @@ export default function TorneoDetailPage() {
         </div>
       )}
 
+      <div className="mb-5">
+        <TorneoInscripciones torneo={torneo} onChanged={load} />
+      </div>
+
       <div className="grid gap-5 xl:grid-cols-2">
         <SectionCard
           title="Estadísticas del torneo"
@@ -498,7 +571,10 @@ export default function TorneoDetailPage() {
                 <Medal className="h-3.5 w-3.5" /> Reconocimientos
               </p>
               <div className="grid gap-3 sm:grid-cols-2">
-                <Field label="Estadística MVP">
+                <Field
+                  label="Estadística MVP"
+                  error={reconocimientoErrors.estadistica_mvp}
+                >
                   <Select
                     value={torneo.estadistica_mvp ?? ""}
                     onChange={(event) => guardarReconocimiento("estadistica_mvp", event.target.value)}
@@ -512,7 +588,10 @@ export default function TorneoDetailPage() {
                     ))}
                   </Select>
                 </Field>
-                <Field label="Estadística Fair Play">
+                <Field
+                  label="Estadística Fair Play"
+                  error={reconocimientoErrors.estadistica_fair_play}
+                >
                   <Select
                     value={torneo.estadistica_fair_play ?? ""}
                     onChange={(event) =>
@@ -596,19 +675,29 @@ export default function TorneoDetailPage() {
           )}
 
           {enBorrador ? (
-            <form onSubmit={agregarRegla} className="space-y-3 border-t border-slate-100 bg-slate-50/60 p-4">
+            <form
+              onSubmit={agregarRegla}
+              noValidate
+              className="space-y-3 border-t border-slate-100 bg-slate-50/60 p-4"
+            >
               <div className="grid gap-3 sm:grid-cols-[1fr_90px]">
                 <Field label="Tipo de regla">
                   <Select
                     value={reglaForm.tipo}
-                    onChange={(event) =>
+                    onChange={(event) => {
                       setReglaForm({
                         ...reglaForm,
                         tipo: event.target.value,
                         estadistica_x: "",
                         estadistica_y: "",
-                      })
-                    }
+                      });
+                      setReglaErrors((current) => ({
+                        ...current,
+                        tipo: "",
+                        estadistica_x: "",
+                        estadistica_y: "",
+                      }));
+                    }}
                   >
                     {TIPOS_REGLA.map((tipo) => (
                       <option key={tipo.value} value={tipo.value}>
@@ -617,14 +706,15 @@ export default function TorneoDetailPage() {
                     ))}
                   </Select>
                 </Field>
-                <Field label="Orden">
+                <Field label="Orden" error={reglaErrors.orden}>
                   <Input
                     type="number"
                     min={1}
                     value={reglaForm.orden}
-                    onChange={(event) =>
-                      setReglaForm({ ...reglaForm, orden: event.target.value })
-                    }
+                    onChange={(event) => {
+                      setReglaForm({ ...reglaForm, orden: event.target.value });
+                      setReglaErrors((current) => ({ ...current, orden: "" }));
+                    }}
                     required
                   />
                 </Field>
@@ -634,12 +724,14 @@ export default function TorneoDetailPage() {
                 <Field
                   label={reglaForm.tipo === "DIFERENCIA" ? "Estadística X" : "Estadística"}
                   required
+                  error={reglaErrors.estadistica_x}
                 >
                   <Select
                     value={reglaForm.estadistica_x}
-                    onChange={(event) =>
-                      setReglaForm({ ...reglaForm, estadistica_x: event.target.value })
-                    }
+                    onChange={(event) => {
+                      setReglaForm({ ...reglaForm, estadistica_x: event.target.value });
+                      setReglaErrors((current) => ({ ...current, estadistica_x: "" }));
+                    }}
                     disabled={!estadisticas.length}
                     required
                   >
@@ -654,12 +746,13 @@ export default function TorneoDetailPage() {
               ) : null}
 
               {reglaForm.tipo === "DIFERENCIA" ? (
-                <Field label="Estadística Y" required>
+                <Field label="Estadística Y" required error={reglaErrors.estadistica_y}>
                   <Select
                     value={reglaForm.estadistica_y}
-                    onChange={(event) =>
-                      setReglaForm({ ...reglaForm, estadistica_y: event.target.value })
-                    }
+                    onChange={(event) => {
+                      setReglaForm({ ...reglaForm, estadistica_y: event.target.value });
+                      setReglaErrors((current) => ({ ...current, estadistica_y: "" }));
+                    }}
                     disabled={!estadisticas.length}
                     required
                   >
@@ -690,14 +783,14 @@ export default function TorneoDetailPage() {
 
       <Modal
         open={statModal.open}
-        onClose={() => setStatModal({ open: false, editing: null, ...EMPTY_STAT })}
+        onClose={cerrarStat}
         title={statModal.editing ? "Editar estadística" : "Nueva estadística"}
         subtitle="Se registrará en las actas del torneo."
         footer={
           <>
             <Button
               variant="ghost"
-              onClick={() => setStatModal({ open: false, editing: null, ...EMPTY_STAT })}
+              onClick={cerrarStat}
             >
               Cancelar
             </Button>
@@ -707,8 +800,9 @@ export default function TorneoDetailPage() {
           </>
         }
       >
-        <form id="stat-form" onSubmit={guardarStat} className="space-y-4">
-          <Field label="Nombre" required>
+        <form id="stat-form" onSubmit={guardarStat} noValidate className="space-y-4">
+          {statError ? <Alert tone="danger">{statError}</Alert> : null}
+          <Field label="Nombre" required error={statErrors.nombre}>
             <Input
               value={statModal.nombre}
               onChange={(event) => setStatValue("nombre", event.target.value)}
@@ -717,7 +811,7 @@ export default function TorneoDetailPage() {
             />
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Tipo de dato" required>
+            <Field label="Tipo de dato" required error={statErrors.tipo_dato}>
               <Select
                 value={statModal.tipo_dato}
                 onChange={(event) => setStatValue("tipo_dato", event.target.value)}
@@ -729,7 +823,7 @@ export default function TorneoDetailPage() {
                 ))}
               </Select>
             </Field>
-            <Field label="Ámbito" required>
+            <Field label="Ámbito" required error={statErrors.ambito}>
               <Select
                 value={statModal.ambito}
                 onChange={(event) => setStatValue("ambito", event.target.value)}

@@ -1,17 +1,19 @@
 """Vistas de autenticación y ciclo de vida de cuenta."""
 from django.contrib.auth import authenticate
 from django.utils import timezone
-from rest_framework import status
+from rest_framework import status, viewsets
+from rest_framework.decorators import action
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from .emails import send_activation_email, send_login_alert, send_password_reset_email
-from .models import OneTimeToken, TokenPurpose, User
+from .models import Notificacion, OneTimeToken, TokenPurpose, User
 from .serializers import (
     ActivateAccountSerializer,
     LoginSerializer,
+    NotificacionSerializer,
     PasswordResetConfirmSerializer,
     PasswordResetRequestSerializer,
     RegisterSerializer,
@@ -222,3 +224,35 @@ class PasswordResetConfirmView(APIView):
         user.save()
         tk.consume()
         return Response({"detail": "Contraseña actualizada."})
+
+
+class NotificacionViewSet(viewsets.ReadOnlyModelViewSet):
+    """Notificaciones del usuario autenticado."""
+
+    serializer_class = NotificacionSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        qs = Notificacion.objects.filter(user=self.request.user).order_by("-created_at")
+        leida = self.request.query_params.get("leida")
+        if leida in ("true", "false"):
+            qs = qs.filter(leida=leida == "true")
+        return qs
+
+    @action(detail=True, methods=["post"], url_path="marcar-leida")
+    def marcar_leida(self, request, pk=None):
+        notificacion = self.get_object()
+        notificacion.marcar_leida()
+        return Response(NotificacionSerializer(notificacion).data)
+
+    @action(detail=False, methods=["post"], url_path="marcar-todas")
+    def marcar_todas(self, request):
+        actualizadas = self.get_queryset().filter(leida=False).update(
+            leida=True, leida_en=timezone.now()
+        )
+        return Response({"actualizadas": actualizadas})
+
+    @action(detail=False, methods=["get"], url_path="no-leidas")
+    def no_leidas(self, request):
+        count = self.get_queryset().filter(leida=False).count()
+        return Response({"count": count})

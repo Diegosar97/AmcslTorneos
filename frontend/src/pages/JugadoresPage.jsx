@@ -16,6 +16,7 @@ import {
   Badge,
   Button,
   Card,
+  DatePicker,
   EmptyState,
   Field,
   Input,
@@ -26,6 +27,13 @@ import {
   StatCard,
 } from "../components/ui.jsx";
 import { api } from "../api/client";
+import {
+  datePast,
+  email as emailError,
+  hasErrors,
+  parseApiErrors,
+  required,
+} from "../utils/validation.js";
 
 const EMPTY = {
   nombre: "",
@@ -66,6 +74,7 @@ export default function JugadoresPage() {
   const [form, setForm] = useState(EMPTY);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [errors, setErrors] = useState({});
 
   async function load() {
     setLoading(true);
@@ -138,11 +147,14 @@ export default function JugadoresPage() {
   function abrirAlta() {
     setForm(EMPTY);
     setError("");
+    setErrors({});
     setModalOpen(true);
   }
 
   function setValue(field, value) {
     setForm((current) => ({ ...current, [field]: value }));
+    setError("");
+    setErrors((current) => ({ ...current, [field]: "" }));
   }
 
   function cambiarDeporte(value) {
@@ -152,10 +164,32 @@ export default function JugadoresPage() {
       posicion: "",
       equipo_inicial: "",
     }));
+    setError("");
+    setErrors((current) => ({ ...current, deporte: "", posicion: "", equipo_inicial: "" }));
+  }
+
+  function validate() {
+    return {
+      nombre: required(form.nombre, "El nombre del jugador es obligatorio."),
+      email: required(form.email, "El correo es obligatorio.") || emailError(form.email),
+      deporte: required(form.deporte, "Selecciona un deporte."),
+      fecha_nacimiento:
+        required(form.fecha_nacimiento, "La fecha de nacimiento es obligatoria.") ||
+        datePast(form.fecha_nacimiento),
+      posicion: required(form.posicion, "Selecciona una posición."),
+      genero: required(form.genero, "Selecciona un género."),
+      equipo_inicial: required(form.equipo_inicial, "Selecciona un equipo inicial."),
+    };
   }
 
   async function onSubmit(event) {
     event.preventDefault();
+    const nextErrors = validate();
+    setErrors(nextErrors);
+    if (hasErrors(nextErrors)) {
+      setError("");
+      return;
+    }
     setError("");
     setSaving(true);
     try {
@@ -165,9 +199,17 @@ export default function JugadoresPage() {
       setForm(EMPTY);
       load();
     } catch (err) {
-      const message =
-        Object.values(err.response?.data || {}).flat().join(" ") ||
-        "No se pudo crear el jugador.";
+      const { fieldErrors, general } = parseApiErrors(err.response?.data, [
+        "nombre",
+        "email",
+        "deporte",
+        "fecha_nacimiento",
+        "posicion",
+        "genero",
+        "equipo_inicial",
+      ]);
+      setErrors(fieldErrors);
+      const message = general || "No se pudo crear el jugador.";
       setError(message);
       toast.error(message);
     } finally {
@@ -312,9 +354,9 @@ export default function JugadoresPage() {
           </>
         }
       >
-        <form id="jugador-form" onSubmit={onSubmit} className="space-y-4">
+        <form id="jugador-form" onSubmit={onSubmit} noValidate className="space-y-4">
           {error ? <Alert tone="danger">{error}</Alert> : null}
-          <Field label="Nombre completo" required>
+          <Field label="Nombre completo" required error={errors.nombre}>
             <Input
               value={form.nombre}
               onChange={(event) => setValue("nombre", event.target.value)}
@@ -322,7 +364,7 @@ export default function JugadoresPage() {
               required
             />
           </Field>
-          <Field label="Correo electrónico" required>
+          <Field label="Correo electrónico" required error={errors.email}>
             <Input
               type="email"
               value={form.email}
@@ -332,7 +374,7 @@ export default function JugadoresPage() {
             />
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Deporte" required>
+            <Field label="Deporte" required error={errors.deporte}>
               <Select
                 value={form.deporte}
                 onChange={(event) => cambiarDeporte(event.target.value)}
@@ -346,16 +388,15 @@ export default function JugadoresPage() {
                 ))}
               </Select>
             </Field>
-            <Field label="Fecha de nacimiento" required>
-              <Input
-                type="date"
-                max={maxFecha}
+            <Field label="Fecha de nacimiento" required error={errors.fecha_nacimiento}>
+              <DatePicker
                 value={form.fecha_nacimiento}
-                onChange={(event) => setValue("fecha_nacimiento", event.target.value)}
-                required
+                onChange={(value) => setValue("fecha_nacimiento", value)}
+                max={maxFecha}
+                placeholder="Selecciona una fecha"
               />
             </Field>
-            <Field label="Posición" required>
+            <Field label="Posición" required error={errors.posicion}>
               <Select
                 value={form.posicion}
                 onChange={(event) => setValue("posicion", event.target.value)}
@@ -370,7 +411,7 @@ export default function JugadoresPage() {
                 ))}
               </Select>
             </Field>
-            <Field label="Género" required>
+            <Field label="Género" required error={errors.genero}>
               <Select
                 value={form.genero}
                 onChange={(event) => setValue("genero", event.target.value)}
@@ -387,6 +428,7 @@ export default function JugadoresPage() {
             label="Equipo inicial"
             hint="El jugador quedará vinculado activamente a este equipo."
             required
+            error={errors.equipo_inicial}
           >
             <Select
               value={form.equipo_inicial}

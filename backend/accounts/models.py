@@ -20,6 +20,8 @@ from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, Permis
 from django.db import models
 from django.utils import timezone
 
+from core.models import TimeStampedModel
+
 
 ROLE_ADMIN = "ADMIN"
 ROLE_ORGANIZADOR = "ORGANIZADOR"
@@ -168,3 +170,47 @@ class OneTimeToken(models.Model):
     def consume(self):
         self.used_at = timezone.now()
         self.save(update_fields=["used_at"])
+
+
+class Notificacion(TimeStampedModel):
+    """Notificación persistente para el panel del usuario."""
+
+    class Tipo(models.TextChoices):
+        INVITACION_TORNEO = "INVITACION_TORNEO", "Invitación a torneo"
+        SOLICITUD_TORNEO = "SOLICITUD_TORNEO", "Solicitud de inscripción"
+        RESPUESTA_INVITACION = "RESPUESTA_INVITACION", "Respuesta a invitación"
+        RESPUESTA_SOLICITUD = "RESPUESTA_SOLICITUD", "Respuesta a solicitud"
+        INSCRIPCION_CANCELADA = "INSCRIPCION_CANCELADA", "Inscripción cancelada"
+
+    user = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="notificaciones"
+    )
+    tipo = models.CharField(max_length=30, choices=Tipo.choices)
+    titulo = models.CharField(max_length=150)
+    mensaje = models.TextField()
+    url = models.CharField(max_length=255, blank=True)
+    leida = models.BooleanField(default=False)
+    leida_en = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["user", "leida"])]
+
+    def __str__(self):
+        return f"{self.titulo} → {self.user.email}"
+
+    def marcar_leida(self):
+        if not self.leida:
+            self.leida = True
+            self.leida_en = timezone.now()
+            self.save(update_fields=["leida", "leida_en", "updated_at"])
+
+
+def crear_notificacion(*, user, tipo, titulo, mensaje, url=""):
+    return Notificacion.objects.create(
+        user=user,
+        tipo=tipo,
+        titulo=titulo,
+        mensaje=mensaje,
+        url=url,
+    )

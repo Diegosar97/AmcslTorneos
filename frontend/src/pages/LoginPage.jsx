@@ -5,6 +5,12 @@ import { toast } from "sonner";
 import AuthShell from "../components/AuthShell.jsx";
 import { Alert, Button, Field, Input } from "../components/ui.jsx";
 import { useAuth } from "../contexts/AuthContext";
+import {
+  email as emailError,
+  hasErrors,
+  parseApiErrors,
+  required,
+} from "../utils/validation.js";
 
 const ROL_LABEL = {
   ADMIN: "Admin",
@@ -23,10 +29,36 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [roles, setRoles] = useState([]);
   const [error, setError] = useState("");
+  const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(false);
+
+  function updateEmail(value) {
+    setEmail(value);
+    setError("");
+    setErrors((current) => ({ ...current, email: "" }));
+  }
+
+  function updatePassword(value) {
+    setPassword(value);
+    setError("");
+    setErrors((current) => ({ ...current, password: "" }));
+  }
+
+  function validate() {
+    return {
+      email: required(email, "El correo es obligatorio.") || emailError(email),
+      password: required(password, "La contraseña es obligatoria."),
+    };
+  }
 
   async function onSubmitCreds(event) {
     event.preventDefault();
+    const nextErrors = validate();
+    setErrors(nextErrors);
+    if (hasErrors(nextErrors)) {
+      setError("");
+      return;
+    }
     setError("");
     setLoading(true);
     try {
@@ -42,7 +74,12 @@ export default function LoginPage() {
         setStep("role");
       }
     } catch (err) {
-      setError(err.response?.data?.detail || "Credenciales inválidas.");
+      const { fieldErrors, general } = parseApiErrors(err.response?.data, [
+        "email",
+        "password",
+      ]);
+      setErrors(fieldErrors);
+      setError(general || "Credenciales inválidas.");
     } finally {
       setLoading(false);
     }
@@ -51,12 +88,18 @@ export default function LoginPage() {
   async function onPickRole(rol) {
     setLoading(true);
     setError("");
+    setErrors({});
     try {
       await selectRole(email, password, rol);
       toast.success(`Sesión iniciada como ${ROL_LABEL[rol] || rol}`);
       navigate("/");
     } catch (err) {
-      setError(err.response?.data?.detail || "No se pudo iniciar sesión.");
+      const { fieldErrors, general } = parseApiErrors(err.response?.data, [
+        "email",
+        "password",
+      ]);
+      setErrors(fieldErrors);
+      setError(general || "No se pudo iniciar sesión.");
     } finally {
       setLoading(false);
     }
@@ -84,6 +127,7 @@ export default function LoginPage() {
             onClick={() => {
               setStep("creds");
               setError("");
+              setErrors({});
             }}
             className="font-semibold text-orange-600 hover:underline"
           >
@@ -99,8 +143,8 @@ export default function LoginPage() {
       ) : null}
 
       {step === "creds" ? (
-        <form onSubmit={onSubmitCreds} className="space-y-4">
-          <Field label="Correo electrónico" required>
+        <form onSubmit={onSubmitCreds} noValidate className="space-y-4">
+          <Field label="Correo electrónico" required error={errors.email}>
             <div className="relative">
               <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <Input
@@ -108,14 +152,14 @@ export default function LoginPage() {
                 className="pl-10"
                 placeholder="tu@correo.com"
                 value={email}
-                onChange={(event) => setEmail(event.target.value)}
+                onChange={(event) => updateEmail(event.target.value)}
                 required
                 autoComplete="email"
               />
             </div>
           </Field>
 
-          <Field label="Contraseña" required>
+          <Field label="Contraseña" required error={errors.password}>
             <div className="relative">
               <KeyRound className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <Input
@@ -123,7 +167,7 @@ export default function LoginPage() {
                 className="pl-10"
                 placeholder="••••••••"
                 value={password}
-                onChange={(event) => setPassword(event.target.value)}
+                onChange={(event) => updatePassword(event.target.value)}
                 required
                 autoComplete="current-password"
               />

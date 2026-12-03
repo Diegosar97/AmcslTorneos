@@ -1,7 +1,13 @@
 """Permisos específicos por rol activo (embebido en el JWT)."""
 from rest_framework.permissions import BasePermission
 
-from accounts.models import ROLE_ADMIN, ROLE_DUENO, ROLE_ENTRENADOR, ROLE_ORGANIZADOR
+from accounts.models import (
+    ROLE_ADMIN,
+    ROLE_DUENO,
+    ROLE_ENTRENADOR,
+    ROLE_JUGADOR,
+    ROLE_ORGANIZADOR,
+)
 
 
 def _rol_activo(request):
@@ -38,6 +44,16 @@ class IsDuenoOEntrenador(BasePermission):
         return bool(
             request.user and request.user.is_authenticated
             and rol in (ROLE_DUENO, ROLE_ENTRENADOR)
+        )
+
+
+class IsJugadorActivo(BasePermission):
+    message = "Se requiere el rol Jugador activo."
+
+    def has_permission(self, request, view):
+        return bool(
+            request.user and request.user.is_authenticated
+            and _rol_activo(request) == ROLE_JUGADOR
         )
 
 

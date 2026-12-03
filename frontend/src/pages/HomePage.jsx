@@ -13,7 +13,9 @@ import {
   Whistle,
 } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
-import { Badge, Button, Card, PageHeader, StatCard } from "../components/ui.jsx";
+import { Badge, Card, PageHeader, StatCard } from "../components/ui.jsx";
+import JugadorDashboard from "../components/JugadorDashboard.jsx";
+import NotificacionesPanel from "../components/NotificacionesPanel.jsx";
 import { api } from "../api/client";
 
 const ROL_LABEL = {
@@ -66,6 +68,12 @@ const ACTIONS = {
       title: "Equipos",
       desc: "Crea equipos, revisa plantillas y gestiona invitaciones.",
       icon: Users,
+    },
+    {
+      to: "/inscripciones",
+      title: "Inscripciones",
+      desc: "Responde invitaciones y solicita cupo en torneos abiertos.",
+      icon: ClipboardList,
     },
     {
       to: "/jugadores",
@@ -158,8 +166,6 @@ export default function HomePage() {
         ]);
         next.equipos = equipos;
         next.jugadores = jugadores;
-      } else if (rolActivo === "JUGADOR") {
-        next.invitaciones = await getCount("/equipos/invitaciones/");
       }
       if (active) setStats(next);
     }
@@ -169,6 +175,10 @@ export default function HomePage() {
     };
   }, [rolActivo]);
 
+  if (rolActivo === "JUGADOR") {
+    return <JugadorDashboard user={user} />;
+  }
+
   const actions = ACTIONS[rolActivo] || [];
   const primary = actions[0];
   const statsList = [];
@@ -176,7 +186,6 @@ export default function HomePage() {
   if (stats.equipos != null) statsList.push({ label: "Equipos", value: stats.equipos, icon: Users, tone: "blue" });
   if (stats.jugadores != null) statsList.push({ label: "Jugadores", value: stats.jugadores, icon: UserRound, tone: "green" });
   if (stats.entrenadores != null) statsList.push({ label: "Entrenadores", value: stats.entrenadores, icon: UserCog, tone: "violet" });
-  if (stats.invitaciones != null) statsList.push({ label: "Invitaciones", value: stats.invitaciones, icon: Mail, tone: "orange" });
 
   return (
     <div className="animate-fade-up">
@@ -237,6 +246,12 @@ export default function HomePage() {
             <StatCard key={item.label} {...item} />
           ))}
         </section>
+      ) : null}
+
+      {["DUENO", "ORGANIZADOR"].includes(rolActivo) ? (
+        <div className="mb-6">
+          <NotificacionesPanel />
+        </div>
       ) : null}
 
       <section>

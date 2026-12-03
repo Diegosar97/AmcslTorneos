@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
-from .models import OneTimeToken, Role, User
+from .models import Notificacion, OneTimeToken, Role, User
 
 
 @admin.register(Role)
@@ -34,3 +34,10 @@ class OneTimeTokenAdmin(admin.ModelAdmin):
     list_display = ("user", "purpose", "expires_at", "used_at", "created_at")
     list_filter = ("purpose",)
     search_fields = ("user__email",)
+
+
+@admin.register(Notificacion)
+class NotificacionAdmin(admin.ModelAdmin):
+    list_display = ("user", "tipo", "titulo", "leida", "created_at")
+    list_filter = ("tipo", "leida")
+    search_fields = ("user__email", "titulo", "mensaje")

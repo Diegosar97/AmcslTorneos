@@ -5,17 +5,40 @@ import { toast } from "sonner";
 import AuthShell from "../components/AuthShell.jsx";
 import { Alert, Button, Field, Input } from "../components/ui.jsx";
 import { api } from "../api/client";
+import {
+  hasErrors,
+  minLength,
+  parseApiErrors,
+  required,
+} from "../utils/validation.js";
 
 export default function ActivatePage() {
   const { token } = useParams();
   const navigate = useNavigate();
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [errors, setErrors] = useState({});
   const [ok, setOk] = useState(false);
   const [loading, setLoading] = useState(false);
 
+  function updatePassword(value) {
+    setPassword(value);
+    setError("");
+    setErrors((current) => ({ ...current, password: "" }));
+  }
+
   async function onSubmit(event) {
     event.preventDefault();
+    const nextErrors = {
+      password:
+        required(password, "La contraseña es obligatoria.") ||
+        minLength(password, 8, "La contraseña debe tener al menos 8 caracteres."),
+    };
+    setErrors(nextErrors);
+    if (hasErrors(nextErrors)) {
+      setError("");
+      return;
+    }
     setError("");
     setLoading(true);
     try {
@@ -24,7 +47,11 @@ export default function ActivatePage() {
       toast.success("Cuenta activada. Ya puedes iniciar sesión.");
       setTimeout(() => navigate("/login"), 1400);
     } catch (err) {
-      const message = err.response?.data?.detail || "No se pudo activar la cuenta.";
+      const { fieldErrors, general } = parseApiErrors(err.response?.data, [
+        "password",
+      ]);
+      setErrors(fieldErrors);
+      const message = general || "No se pudo activar la cuenta.";
       setError(message);
       toast.error(message);
     } finally {
@@ -53,8 +80,13 @@ export default function ActivatePage() {
         </div>
       ) : null}
 
-      <form onSubmit={onSubmit} className="space-y-4">
-        <Field label="Nueva contraseña" hint="Mínimo 8 caracteres." required>
+      <form onSubmit={onSubmit} noValidate className="space-y-4">
+        <Field
+          label="Nueva contraseña"
+          hint="Mínimo 8 caracteres."
+          required
+          error={errors.password}
+        >
           <div className="relative">
             <KeyRound className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <Input
@@ -62,7 +94,7 @@ export default function ActivatePage() {
               className="pl-10"
               placeholder="••••••••"
               value={password}
-              onChange={(event) => setPassword(event.target.value)}
+              onChange={(event) => updatePassword(event.target.value)}
               required
               minLength={8}
             />

@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import EstadisticaTorneo, ReglaDesempate, Torneo
+from .models import EstadisticaTorneo, InscripcionTorneo, ReglaDesempate, Torneo
 
 
 @admin.register(Torneo)
@@ -20,3 +20,10 @@ class EstadisticaTorneoAdmin(admin.ModelAdmin):
 class ReglaDesempateAdmin(admin.ModelAdmin):
     list_display = ("torneo", "orden", "tipo")
     list_filter = ("tipo",)
+
+
+@admin.register(InscripcionTorneo)
+class InscripcionTorneoAdmin(admin.ModelAdmin):
+    list_display = ("torneo", "equipo", "origen", "estado", "creado_por", "created_at")
+    list_filter = ("origen", "estado")
+    search_fields = ("torneo__nombre", "equipo__nombre")

@@ -4,7 +4,7 @@ from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers
 
 from .models import (
-    OneTimeToken, Role, TokenPurpose, User,
+    Notificacion, OneTimeToken, Role, TokenPurpose, User,
     SELF_REGISTRABLE_ROLES, ROLE_CHOICES,
 )
 
@@ -85,3 +85,13 @@ class ActivateAccountSerializer(serializers.Serializer):
     def validate_password(self, value):
         validate_password(value)
         return value
+
+
+class NotificacionSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Notificacion
+        fields = [
+            "id", "tipo", "titulo", "mensaje", "url",
+            "leida", "leida_en", "created_at",
+        ]
+        read_only_fields = fields

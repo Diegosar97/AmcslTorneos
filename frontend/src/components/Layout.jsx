@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import {
   ClipboardList,
@@ -31,6 +32,7 @@ const NAV_BY_ROLE = {
     { to: "/equipos", label: "Equipos", icon: ShieldCheck },
     { to: "/jugadores", label: "Jugadores", icon: Users },
     { to: "/entrenadores", label: "Entrenadores", icon: UserCog },
+    { to: "/inscripciones", label: "Inscripciones", icon: ClipboardList },
   ],
   ENTRENADOR: [{ to: "/jugadores", label: "Jugadores", icon: Users }],
   JUGADOR: [{ to: "/invitaciones", label: "Invitaciones", icon: ClipboardList }],
@@ -124,7 +126,14 @@ export default function Layout({ children }) {
 
                 {menuOpen ? (
                   <>
-                    <div className="fixed inset-0 z-40" onClick={() => setMenuOpen(false)} />
+                    {createPortal(
+                      <div
+                        className="fixed inset-0 z-30"
+                        onClick={() => setMenuOpen(false)}
+                        aria-hidden="true"
+                      />,
+                      document.body
+                    )}
                     <div className="absolute right-0 z-50 mt-2 w-64 animate-pop-in rounded-2xl border border-slate-200 bg-white p-2 text-slate-800 shadow-2xl">
                       <div className="border-b border-slate-100 px-3 py-2">
                         <p className="truncate text-sm font-bold">{user.nombre}</p>

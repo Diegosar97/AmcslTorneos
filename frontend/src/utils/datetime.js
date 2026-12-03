@@ -23,14 +23,14 @@ export function dateOnlyCo(isoDate) {
   return new Date(isoDate).toLocaleDateString("es-CO", { timeZone: COLOMBIA_TZ });
 }
 
-// Convierte un valor de <input type="datetime-local"> (hora Colombia) a ISO UTC.
+// Convierte un valor "YYYY-MM-DDTHH:mm" (hora Colombia) a ISO UTC.
 export function colombiaLocalToIso(value) {
   if (!value) return null;
   const withSeconds = value.length === 16 ? `${value}:00` : value;
   return new Date(`${withSeconds}${COLOMBIA_OFFSET}`).toISOString();
 }
 
-// Convierte un ISO UTC a un valor para <input type="datetime-local"> en hora Colombia.
+// Convierte un ISO UTC a un valor "YYYY-MM-DDTHH:mm" en hora Colombia.
 export function isoToColombiaLocal(isoDate) {
   if (!isoDate) return "";
   const parts = new Intl.DateTimeFormat("en-CA", {

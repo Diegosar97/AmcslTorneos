@@ -1,9 +1,13 @@
 from django.urls import path
+from rest_framework.routers import DefaultRouter
 from rest_framework_simplejwt.views import TokenRefreshView
 
 from . import views
 
-urlpatterns = [
+router = DefaultRouter()
+router.register(r"notificaciones", views.NotificacionViewSet, basename="notificaciones")
+
+urlpatterns = router.urls + [
     path("register/", views.RegisterView.as_view(), name="register"),
     path("login/", views.LoginView.as_view(), name="login"),
     path("select-role/", views.SelectRoleView.as_view(), name="select-role"),

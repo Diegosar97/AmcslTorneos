@@ -5,6 +5,7 @@ from . import views
 
 router = DefaultRouter()
 router.register(r"torneos", views.TorneoViewSet, basename="torneos")
+router.register(r"inscripciones", views.InscripcionTorneoViewSet, basename="inscripciones")
 
 urlpatterns = router.urls + [
     path(

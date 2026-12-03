@@ -113,6 +113,117 @@ class JugadorListSerializer(serializers.ModelSerializer):
         ]
 
 
+class JugadorDashboardSerializer(serializers.ModelSerializer):
+    """Perfil deportivo del jugador autenticado para su panel de inicio."""
+
+    nombre = serializers.CharField(source="user.nombre", read_only=True)
+    email = serializers.EmailField(source="user.email", read_only=True)
+    deporte_nombre = serializers.CharField(source="deporte.nombre", read_only=True)
+    posicion_nombre = serializers.CharField(source="posicion.nombre", read_only=True)
+    genero_display = serializers.CharField(source="get_genero_display", read_only=True)
+    edad = serializers.SerializerMethodField()
+    equipos_activos = serializers.SerializerMethodField()
+    equipos_historicos = serializers.SerializerMethodField()
+    invitaciones_pendientes = serializers.SerializerMethodField()
+    invitaciones_recientes = serializers.SerializerMethodField()
+    resumen = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Jugador
+        fields = [
+            "id", "nombre", "email",
+            "deporte", "deporte_nombre",
+            "posicion", "posicion_nombre",
+            "genero", "genero_display",
+            "fecha_nacimiento", "edad",
+            "equipos_activos", "equipos_historicos",
+            "invitaciones_pendientes", "invitaciones_recientes",
+            "resumen",
+        ]
+
+    def get_edad(self, obj):
+        return obj.edad_actual
+
+    def _logo_url(self, equipo):
+        if not equipo.logo:
+            return None
+        request = self.context.get("request")
+        return request.build_absolute_uri(equipo.logo.url) if request else equipo.logo.url
+
+    def get_equipos_activos(self, obj):
+        equipos = []
+        pertenencias = (
+            obj.pertenencias.filter(activo=True)
+            .select_related("equipo__deporte", "equipo__dueno")
+            .prefetch_related("equipo__entrenadores__user")
+        )
+        for pertenencia in pertenencias:
+            equipo = pertenencia.equipo
+            equipos.append({
+                "id": equipo.id,
+                "nombre": equipo.nombre,
+                "logo": self._logo_url(equipo),
+                "deporte": equipo.deporte_id,
+                "deporte_nombre": equipo.deporte.nombre,
+                "anio_inauguracion": equipo.anio_inauguracion,
+                "cantidad_jugadores": equipo.cantidad_jugadores(),
+                "fecha_ingreso": (
+                    pertenencia.fecha_ingreso.isoformat()
+                    if pertenencia.fecha_ingreso else None
+                ),
+                "dueno_nombre": equipo.dueno.nombre,
+                "entrenadores": [
+                    {
+                        "id": entrenador.id,
+                        "nombre": entrenador.user.nombre,
+                        "tipo_entrenamiento": entrenador.get_tipo_entrenamiento_display(),
+                    }
+                    for entrenador in equipo.entrenadores.all()
+                ],
+            })
+        return equipos
+
+    def get_equipos_historicos(self, obj):
+        return obj.pertenencias.filter(activo=False).count()
+
+    def get_invitaciones_pendientes(self, obj):
+        return obj.invitaciones.filter(estado="PENDIENTE").count()
+
+    def get_invitaciones_recientes(self, obj):
+        invitaciones = (
+            obj.invitaciones.select_related("equipo")
+            .order_by("-created_at")[:3]
+        )
+        return [
+            {
+                "id": invitacion.id,
+                "equipo_nombre": invitacion.equipo.nombre,
+                "estado": invitacion.estado,
+                "created_at": invitacion.created_at.isoformat(),
+            }
+            for invitacion in invitaciones
+        ]
+
+    def get_resumen(self, obj):
+        activas = obj.pertenencias.filter(activo=True)
+        companeros = set()
+        for pertenencia in activas.select_related("equipo"):
+            companeros.update(
+                pertenencia.equipo.pertenencias.filter(activo=True)
+                .exclude(jugador=obj)
+                .values_list("jugador_id", flat=True)
+            )
+        equipos_activos = activas.count()
+        invitaciones_pendientes = obj.invitaciones.filter(estado="PENDIENTE").count()
+        return {
+            "equipos_activos": equipos_activos,
+            "equipos_historicos": obj.pertenencias.filter(activo=False).count(),
+            "invitaciones_pendientes": invitaciones_pendientes,
+            "companeros": len(companeros),
+            "estado": "CON_EQUIPO" if equipos_activos else "SIN_EQUIPO",
+        }
+
+
 class JugadorCreateSerializer(serializers.Serializer):
     nombre = serializers.CharField(max_length=150)
     email = serializers.EmailField()

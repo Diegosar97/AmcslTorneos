@@ -3,8 +3,9 @@ import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { ArrowLeft, Pencil } from "lucide-react";
 import { Alert, Button, Loading, PageHeader } from "../components/ui.jsx";
-import TorneoForm from "../components/TorneoForm.jsx";
+import TorneoForm, { CAMPOS_TORNEO } from "../components/TorneoForm.jsx";
 import { api } from "../api/client";
+import { parseApiErrors } from "../utils/validation.js";
 
 export default function TorneoEditarPage() {
   const { id } = useParams();
@@ -12,6 +13,7 @@ export default function TorneoEditarPage() {
   const [torneo, setTorneo] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState({});
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -34,16 +36,19 @@ export default function TorneoEditarPage() {
 
   async function guardar(payload) {
     setError("");
+    setFieldErrors({});
     setSaving(true);
     try {
       await api.patch(`/torneos/torneos/${id}/`, payload);
       toast.success("Torneo actualizado.");
       navigate(`/torneos/${id}`);
     } catch (err) {
-      const message =
-        Object.values(err.response?.data || {}).flat().join(" ") ||
-        err.response?.data?.detail ||
-        "No se pudo actualizar el torneo.";
+      const { fieldErrors: errorsByField, general } = parseApiErrors(
+        err.response?.data,
+        CAMPOS_TORNEO
+      );
+      setFieldErrors(errorsByField);
+      const message = general || "No se pudo actualizar el torneo.";
       setError(message);
       toast.error(message);
     } finally {
@@ -101,6 +106,7 @@ export default function TorneoEditarPage() {
         submitLabel="Guardar cambios"
         submitting={saving}
         error={error}
+        fieldErrors={fieldErrors}
       />
     </div>
   );

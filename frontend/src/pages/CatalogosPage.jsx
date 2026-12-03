@@ -28,6 +28,13 @@ import {
   cn,
 } from "../components/ui.jsx";
 import { api } from "../api/client";
+import {
+  hasErrors,
+  numberInteger,
+  numberMin,
+  parseApiErrors,
+  required,
+} from "../utils/validation.js";
 
 const TIPOS_DATO = [
   { value: "entero", label: "Entero ≥ 0" },
@@ -157,6 +164,7 @@ export default function CatalogosPage() {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState("");
+  const [errors, setErrors] = useState({});
 
   const config = CATALOGOS[activeKey];
 
@@ -204,6 +212,7 @@ export default function CatalogosPage() {
     setEditing(null);
     setForm({ ...config.defaults });
     setError("");
+    setErrors({});
     setModalOpen(true);
   }
 
@@ -215,15 +224,51 @@ export default function CatalogosPage() {
     });
     setForm(next);
     setError("");
+    setErrors({});
     setModalOpen(true);
   }
 
   function setValue(name, value) {
     setForm((current) => ({ ...current, [name]: value }));
+    setError("");
+    setErrors((current) => ({ ...current, [name]: "" }));
+  }
+
+  function validate() {
+    const nextErrors = {};
+    config.fields.forEach((field) => {
+      const value = form[field.name];
+      if (field.required) {
+        nextErrors[field.name] = required(value, `El campo "${field.label}" es obligatorio.`);
+      }
+      if (field.type === "number") {
+        const numberMessage =
+          numberInteger(value, "Ingresa un número entero válido.") ||
+          numberMin(value, 0, "El valor no puede ser negativo.");
+        if (!nextErrors[field.name]) nextErrors[field.name] = numberMessage;
+      }
+    });
+    if (
+      activeKey === "edades" &&
+      !nextErrors.edad_min &&
+      !nextErrors.edad_max &&
+      form.edad_min !== "" &&
+      form.edad_max !== "" &&
+      Number(form.edad_min) > Number(form.edad_max)
+    ) {
+      nextErrors.edad_max = "La edad máxima debe ser mayor o igual a la mínima.";
+    }
+    return nextErrors;
   }
 
   async function onSubmit(event) {
     event.preventDefault();
+    const nextErrors = validate();
+    setErrors(nextErrors);
+    if (hasErrors(nextErrors)) {
+      setError("");
+      return;
+    }
     setError("");
     setSaving(true);
     try {
@@ -245,8 +290,12 @@ export default function CatalogosPage() {
       setModalOpen(false);
       loadItems();
     } catch (err) {
-      const data = err.response?.data || {};
-      const message = Object.values(data).flat().join(" ") || "No se pudo guardar.";
+      const { fieldErrors, general } = parseApiErrors(
+        err.response?.data,
+        config.fields.map((field) => field.name)
+      );
+      setErrors(fieldErrors);
+      const message = general || "No se pudo guardar.";
       setError(message);
       toast.error(message);
     } finally {
@@ -437,12 +486,12 @@ export default function CatalogosPage() {
           </>
         }
       >
-        <form onSubmit={onSubmit} className="space-y-4">
+        <form onSubmit={onSubmit} noValidate className="space-y-4">
           {error ? <Alert tone="danger">{error}</Alert> : null}
           {config.fields.map((field) => {
             if (field.type === "textarea") {
               return (
-                <Field key={field.name} label={field.label}>
+                <Field key={field.name} label={field.label} error={errors[field.name]}>
                   <Textarea
                     value={form[field.name] ?? ""}
                     onChange={(event) => setValue(field.name, event.target.value)}
@@ -452,7 +501,12 @@ export default function CatalogosPage() {
             }
             if (field.type === "deporte") {
               return (
-                <Field key={field.name} label={field.label} required={field.required}>
+                <Field
+                  key={field.name}
+                  label={field.label}
+                  required={field.required}
+                  error={errors[field.name]}
+                >
                   <Select
                     value={form[field.name] ?? ""}
                     onChange={(event) => setValue(field.name, event.target.value)}
@@ -470,7 +524,12 @@ export default function CatalogosPage() {
             }
             if (field.type === "tipo_dato") {
               return (
-                <Field key={field.name} label={field.label} required={field.required}>
+                <Field
+                  key={field.name}
+                  label={field.label}
+                  required={field.required}
+                  error={errors[field.name]}
+                >
                   <Select
                     value={form[field.name] ?? ""}
                     onChange={(event) => setValue(field.name, event.target.value)}
@@ -487,7 +546,12 @@ export default function CatalogosPage() {
             }
             if (field.type === "codigo") {
               return (
-                <Field key={field.name} label={field.label} required={field.required}>
+                <Field
+                  key={field.name}
+                  label={field.label}
+                  required={field.required}
+                  error={errors[field.name]}
+                >
                   <Select
                     value={form[field.name] ?? ""}
                     onChange={(event) => setValue(field.name, event.target.value)}
@@ -503,7 +567,12 @@ export default function CatalogosPage() {
               );
             }
             return (
-              <Field key={field.name} label={field.label} required={field.required}>
+              <Field
+                key={field.name}
+                label={field.label}
+                required={field.required}
+                error={errors[field.name]}
+              >
                 <Input
                   type={field.type === "number" ? "number" : "text"}
                   value={form[field.name] ?? ""}

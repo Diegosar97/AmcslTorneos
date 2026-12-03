@@ -6,7 +6,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from accounts.models import ROLE_DUENO, ROLE_ENTRENADOR
-from core.permissions import IsDuenoActivo, IsDuenoOEntrenador
+from core.permissions import IsDuenoActivo, IsDuenoOEntrenador, IsOrganizadorActivo, IsJugadorActivo
 
 from .models import Entrenador, Equipo, InvitacionJugador, Jugador, PertenenciaJugador
 from .serializers import (
@@ -15,6 +15,7 @@ from .serializers import (
     EquipoSerializer,
     InvitacionSerializer,
     JugadorCreateSerializer,
+    JugadorDashboardSerializer,
     JugadorListSerializer,
 )
 
@@ -24,6 +25,8 @@ class EquipoViewSet(viewsets.ModelViewSet):
     serializer_class = EquipoSerializer
 
     def get_permissions(self):
+        if self.action == "disponibles":
+            return [IsOrganizadorActivo()]
         if self.action in ("create", "update", "partial_update", "destroy"):
             return [IsDuenoActivo()]
         return [IsDuenoOEntrenador()]
@@ -37,6 +40,31 @@ class EquipoViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         serializer.save(dueno=self.request.user)
+
+    @action(detail=False, methods=["get"], url_path="disponibles")
+    def disponibles(self, request):
+        """Equipos de un deporte para que un Organizador los invite a un torneo."""
+        deporte_id = request.query_params.get("deporte")
+        torneo_id = request.query_params.get("torneo")
+        if not deporte_id:
+            return Response(
+                {"detail": "Parámetro 'deporte' requerido."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        equipos = (
+            Equipo.objects
+            .select_related("deporte", "dueno")
+            .filter(deporte_id=deporte_id)
+            .order_by("nombre")
+        )
+        if torneo_id:
+            equipos = equipos.exclude(
+                inscripciones_torneo__torneo_id=torneo_id,
+                inscripciones_torneo__estado__in=["PENDIENTE", "ACEPTADA"],
+            ).distinct()
+        return Response(
+            EquipoSerializer(equipos, many=True, context={"request": request}).data
+        )
 
     @action(detail=True, methods=["get"])
     def plantilla(self, request, pk=None):
@@ -109,6 +137,11 @@ class JugadorViewSet(viewsets.ModelViewSet):
     """
     permission_classes = [IsDuenoOEntrenador]
 
+    def get_permissions(self):
+        if self.action == "me":
+            return [IsJugadorActivo()]
+        return [IsDuenoOEntrenador()]
+
     def get_queryset(self):
         # Dueño ve jugadores de sus equipos; Entrenador ve los de sus equipos.
         user = self.request.user
@@ -125,7 +158,34 @@ class JugadorViewSet(viewsets.ModelViewSet):
     def get_serializer_class(self):
         if self.action == "create":
             return JugadorCreateSerializer
+        if self.action == "me":
+            return JugadorDashboardSerializer
         return JugadorListSerializer
+
+    @action(detail=False, methods=["get"])
+    def me(self, request):
+        """Perfil deportivo del jugador autenticado (rol Jugador activo)."""
+        try:
+            jugador = (
+                Jugador.objects
+                .select_related("user", "deporte", "posicion")
+                .prefetch_related(
+                    "pertenencias__equipo__deporte",
+                    "pertenencias__equipo__dueno",
+                    "pertenencias__equipo__entrenadores__user",
+                    "invitaciones__equipo",
+                )
+                .get(user=request.user)
+            )
+        except Jugador.DoesNotExist:
+            return Response(
+                {"detail": "No tienes un perfil de jugador."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        serializer = JugadorDashboardSerializer(
+            jugador, context={"request": request}
+        )
+        return Response(serializer.data)
 
     def create(self, request, *args, **kwargs):
         ser = JugadorCreateSerializer(data=request.data)

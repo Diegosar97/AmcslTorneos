@@ -18,6 +18,7 @@ import {
   Card,
   EmptyState,
   Field,
+  FileInput,
   IconButton,
   Input,
   Loading,
@@ -26,6 +27,14 @@ import {
   Select,
 } from "../components/ui.jsx";
 import { api } from "../api/client";
+import {
+  hasErrors,
+  numberInteger,
+  numberMin,
+  parseApiErrors,
+  required,
+  validateImage,
+} from "../utils/validation.js";
 
 const EMPTY = { nombre: "", deporte: "", anio_inauguracion: "", logo: null };
 
@@ -38,6 +47,7 @@ export default function EquiposPage() {
   const [form, setForm] = useState(EMPTY);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [errors, setErrors] = useState({});
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -65,6 +75,7 @@ export default function EquiposPage() {
     setEditing(null);
     setForm(EMPTY);
     setError("");
+    setErrors({});
     setModalOpen(true);
   }
 
@@ -77,20 +88,38 @@ export default function EquiposPage() {
       logo: null,
     });
     setError("");
+    setErrors({});
     setModalOpen(true);
   }
 
   function setValue(field, value) {
     setForm((current) => ({ ...current, [field]: value }));
+    setError("");
+    setErrors((current) => ({ ...current, [field]: "" }));
+  }
+
+  function validate() {
+    return {
+      nombre: required(form.nombre, "El nombre del equipo es obligatorio."),
+      deporte: required(form.deporte, "Selecciona un deporte."),
+      anio_inauguracion:
+        numberInteger(form.anio_inauguracion, "Ingresa un año válido.") ||
+        numberMin(form.anio_inauguracion, 0, "El año no puede ser negativo."),
+      logo: editing
+        ? validateImage(form.logo)
+        : required(form.logo, "El logo es obligatorio.") || validateImage(form.logo),
+    };
   }
 
   async function onSubmit(event) {
     event?.preventDefault?.();
-    setError("");
-    if (!form.logo && !editing) {
-      setError("El logo es obligatorio.");
+    const nextErrors = validate();
+    setErrors(nextErrors);
+    if (hasErrors(nextErrors)) {
+      setError("");
       return;
     }
+    setError("");
     setSaving(true);
     try {
       const data = new FormData();
@@ -115,8 +144,14 @@ export default function EquiposPage() {
       setModalOpen(false);
       load();
     } catch (err) {
-      const message =
-        Object.values(err.response?.data || {}).flat().join(" ") || "No se pudo guardar el equipo.";
+      const { fieldErrors, general } = parseApiErrors(err.response?.data, [
+        "nombre",
+        "deporte",
+        "anio_inauguracion",
+        "logo",
+      ]);
+      setErrors(fieldErrors);
+      const message = general || "No se pudo guardar el equipo.";
       setError(message);
       toast.error(message);
     } finally {
@@ -240,9 +275,9 @@ export default function EquiposPage() {
           </>
         }
       >
-        <form onSubmit={onSubmit} className="space-y-4">
+        <form onSubmit={onSubmit} noValidate className="space-y-4">
           {error ? <Alert tone="danger">{error}</Alert> : null}
-          <Field label="Nombre" required>
+          <Field label="Nombre" required error={errors.nombre}>
             <Input
               value={form.nombre}
               onChange={(event) => setValue("nombre", event.target.value)}
@@ -250,7 +285,7 @@ export default function EquiposPage() {
               required
             />
           </Field>
-          <Field label="Deporte" required>
+          <Field label="Deporte" required error={errors.deporte}>
             <Select
               value={form.deporte}
               onChange={(event) => setValue("deporte", event.target.value)}
@@ -264,7 +299,11 @@ export default function EquiposPage() {
               ))}
             </Select>
           </Field>
-          <Field label="Año de inauguración" hint="Opcional.">
+          <Field
+            label="Año de inauguración"
+            hint="Opcional."
+            error={errors.anio_inauguracion}
+          >
             <Input
               type="number"
               value={form.anio_inauguracion}
@@ -276,12 +315,11 @@ export default function EquiposPage() {
             label="Logo"
             hint={editing ? "Déjalo vacío para conservar el actual. JPG/PNG/WEBP, máx. 5 MB." : "JPG/PNG/WEBP, máx. 5 MB."}
             required={!editing}
+            error={errors.logo}
           >
-            <input
-              type="file"
+            <FileInput
               accept="image/jpeg,image/png,image/webp"
               onChange={(event) => setValue("logo", event.target.files?.[0] || null)}
-              className="block w-full text-sm text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-orange-50 file:px-4 file:py-2 file:text-sm file:font-semibold file:text-orange-700 hover:file:bg-orange-100"
             />
           </Field>
         </form>

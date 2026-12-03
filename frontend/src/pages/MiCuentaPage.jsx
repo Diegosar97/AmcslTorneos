@@ -41,19 +41,23 @@ export default function MiCuentaPage() {
   const { user, rolActivo, switchRole, logout } = useAuth();
   const navigate = useNavigate();
   const [cambiando, setCambiando] = useState(false);
+  const [roleError, setRoleError] = useState("");
   const [enviandoReset, setEnviandoReset] = useState(false);
   const [resetEnviado, setResetEnviado] = useState(false);
 
   async function handleSwitch(event) {
     const rol = event.target.value;
     if (rol === rolActivo) return;
+    setRoleError("");
     setCambiando(true);
     try {
       await switchRole(rol);
       toast.success(`Ahora navegas como ${ROL_LABEL[rol] || rol}.`);
       navigate("/");
     } catch (err) {
-      toast.error(err.response?.data?.detail || "No se pudo cambiar de rol.");
+      const message = err.response?.data?.detail || "No se pudo cambiar de rol.";
+      setRoleError(message);
+      toast.error(message);
     } finally {
       setCambiando(false);
     }
@@ -118,7 +122,7 @@ export default function MiCuentaPage() {
               <span className="text-sm font-medium text-slate-600">Navegando como</span>
               <Badge tone="orange">{ROL_LABEL[rolActivo] || rolActivo}</Badge>
             </div>
-            <Field label="Cambiar rol">
+            <Field label="Cambiar rol" error={roleError}>
               <Select value={rolActivo || ""} onChange={handleSwitch} disabled={cambiando}>
                 {(user?.roles || []).map((role) => (
                   <option key={role} value={role}>

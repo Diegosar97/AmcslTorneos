@@ -28,6 +28,7 @@ import {
 } from "../components/ui.jsx";
 import { api } from "../api/client";
 import { formatCo } from "../utils/datetime";
+import { parseApiErrors } from "../utils/validation.js";
 
 const ESTADO_TONE = {
   PENDIENTE: "amber",
@@ -56,6 +57,7 @@ export default function EquipoDetailPage() {
   const [invitando, setInvitando] = useState(null);
 
   const [coachId, setCoachId] = useState("");
+  const [coachError, setCoachError] = useState("");
   const [asignando, setAsignando] = useState(false);
 
   const [retirando, setRetirando] = useState(null);
@@ -173,7 +175,11 @@ export default function EquipoDetailPage() {
 
   async function asignarEntrenador(event) {
     event.preventDefault();
-    if (!coachId) return;
+    if (!coachId) {
+      setCoachError("Selecciona un entrenador.");
+      return;
+    }
+    setCoachError("");
     setAsignando(true);
     try {
       await api.post(`/equipos/entrenadores/${coachId}/asociar_equipo/`, {
@@ -183,9 +189,12 @@ export default function EquipoDetailPage() {
       setCoachId("");
       await loadEntrenadores();
     } catch (err) {
-      const message =
-        Object.values(err.response?.data || {}).flat().join(" ") || "No se pudo asignar.";
-      toast.error(message);
+      const { fieldErrors, general } = parseApiErrors(err.response?.data, [
+        "equipo_id",
+        "coachId",
+      ]);
+      setCoachError(fieldErrors.equipo_id || fieldErrors.coachId || "");
+      toast.error(general || "No se pudo asignar.");
     } finally {
       setAsignando(false);
     }
@@ -347,9 +356,19 @@ export default function EquipoDetailPage() {
               </p>
             )}
 
-            <form onSubmit={asignarEntrenador} className="space-y-2 border-t border-slate-100 pt-3">
-              <Field label="Asignar entrenador existente">
-                <Select value={coachId} onChange={(event) => setCoachId(event.target.value)}>
+            <form
+              onSubmit={asignarEntrenador}
+              noValidate
+              className="space-y-2 border-t border-slate-100 pt-3"
+            >
+              <Field label="Asignar entrenador existente" error={coachError}>
+                <Select
+                  value={coachId}
+                  onChange={(event) => {
+                    setCoachId(event.target.value);
+                    setCoachError("");
+                  }}
+                >
                   <option value="">Selecciona un entrenador…</option>
                   {entrenadores
                     .filter((coach) => !(coach.equipos_ids || []).map(Number).includes(Number(id)))

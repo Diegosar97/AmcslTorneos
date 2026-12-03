@@ -22,8 +22,16 @@ import {
   PageHeader,
   Select,
   StatCard,
+  cn,
 } from "../components/ui.jsx";
 import { api } from "../api/client";
+import {
+  email as emailError,
+  hasErrors,
+  parseApiErrors,
+  required,
+  validateImage,
+} from "../utils/validation.js";
 
 const TIPOS = [
   { value: "FISICO", label: "Físico" },
@@ -66,6 +74,7 @@ export default function EntrenadoresPage() {
   const [form, setForm] = useState(EMPTY);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [errors, setErrors] = useState({});
 
   async function load() {
     setLoading(true);
@@ -127,24 +136,46 @@ export default function EntrenadoresPage() {
   function abrirAlta() {
     setForm(EMPTY);
     setError("");
+    setErrors({});
     setModalOpen(true);
   }
 
   function setValue(field, value) {
     setForm((current) => ({ ...current, [field]: value }));
+    setError("");
+    setErrors((current) => ({ ...current, [field]: "" }));
   }
 
   function cambiarDeporte(value) {
     setForm((current) => ({ ...current, deporte: value, equipo_inicial: "" }));
+    setError("");
+    setErrors((current) => ({ ...current, deporte: "", equipo_inicial: "" }));
+  }
+
+  function validate() {
+    return {
+      nombre: required(form.nombre, "El nombre del entrenador es obligatorio."),
+      email: required(form.email, "El correo es obligatorio.") || emailError(form.email),
+      deporte: required(form.deporte, "Selecciona un deporte."),
+      tipo_entrenamiento: required(
+        form.tipo_entrenamiento,
+        "Selecciona un tipo de entrenamiento."
+      ),
+      foto:
+        required(form.foto, "La foto es obligatoria.") ||
+        validateImage(form.foto),
+    };
   }
 
   async function onSubmit(event) {
     event.preventDefault();
-    setError("");
-    if (!form.foto) {
-      setError("La foto es obligatoria.");
+    const nextErrors = validate();
+    setErrors(nextErrors);
+    if (hasErrors(nextErrors)) {
+      setError("");
       return;
     }
+    setError("");
     setSaving(true);
     try {
       const data = new FormData();
@@ -163,9 +194,16 @@ export default function EntrenadoresPage() {
       setForm(EMPTY);
       load();
     } catch (err) {
-      const message =
-        Object.values(err.response?.data || {}).flat().join(" ") ||
-        "No se pudo crear el entrenador.";
+      const { fieldErrors, general } = parseApiErrors(err.response?.data, [
+        "nombre",
+        "email",
+        "deporte",
+        "tipo_entrenamiento",
+        "foto",
+        "equipo_inicial",
+      ]);
+      setErrors(fieldErrors);
+      const message = general || "No se pudo crear el entrenador.";
       setError(message);
       toast.error(message);
     } finally {
@@ -302,9 +340,9 @@ export default function EntrenadoresPage() {
           </>
         }
       >
-        <form id="entrenador-form" onSubmit={onSubmit} className="space-y-4">
+        <form id="entrenador-form" onSubmit={onSubmit} noValidate className="space-y-4">
           {error ? <Alert tone="danger">{error}</Alert> : null}
-          <Field label="Nombre completo" required>
+          <Field label="Nombre completo" required error={errors.nombre}>
             <Input
               value={form.nombre}
               onChange={(event) => setValue("nombre", event.target.value)}
@@ -312,7 +350,7 @@ export default function EntrenadoresPage() {
               required
             />
           </Field>
-          <Field label="Correo electrónico" required>
+          <Field label="Correo electrónico" required error={errors.email}>
             <Input
               type="email"
               value={form.email}
@@ -322,7 +360,7 @@ export default function EntrenadoresPage() {
             />
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Deporte" required>
+            <Field label="Deporte" required error={errors.deporte}>
               <Select
                 value={form.deporte}
                 onChange={(event) => cambiarDeporte(event.target.value)}
@@ -336,7 +374,11 @@ export default function EntrenadoresPage() {
                 ))}
               </Select>
             </Field>
-            <Field label="Tipo de entrenamiento" required>
+            <Field
+              label="Tipo de entrenamiento"
+              required
+              error={errors.tipo_entrenamiento}
+            >
               <Select
                 value={form.tipo_entrenamiento}
                 onChange={(event) => setValue("tipo_entrenamiento", event.target.value)}
@@ -349,7 +391,11 @@ export default function EntrenadoresPage() {
               </Select>
             </Field>
           </div>
-          <Field label="Equipo inicial" hint="Opcional. Puedes asignarlo después.">
+          <Field
+            label="Equipo inicial"
+            hint="Opcional. Puedes asignarlo después."
+            error={errors.equipo_inicial}
+          >
             <Select
               value={form.equipo_inicial}
               onChange={(event) => setValue("equipo_inicial", event.target.value)}
@@ -363,8 +409,18 @@ export default function EntrenadoresPage() {
               ))}
             </Select>
           </Field>
-          <Field label="Foto" hint="JPG/PNG/WEBP, máx. 5 MB." required>
-            <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-slate-300 px-4 py-3 text-sm text-slate-600 transition hover:border-orange-300 hover:bg-orange-50/40">
+          <Field
+            label="Foto"
+            hint="JPG/PNG/WEBP, máx. 5 MB."
+            required
+            error={errors.foto}
+          >
+            <label
+              className={cn(
+                "flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-slate-300 px-4 py-3 text-sm text-slate-600 transition hover:border-orange-300 hover:bg-orange-50/40",
+                errors.foto && "border-rose-400 bg-rose-50/40 text-rose-700"
+              )}
+            >
               <Camera className="h-5 w-5 text-slate-400" />
               <span className="truncate">
                 {form.foto ? form.foto.name : "Seleccionar imagen…"}
