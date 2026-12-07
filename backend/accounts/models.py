@@ -92,6 +92,9 @@ class User(AbstractBaseUser, PermissionsMixin):
     failed_login_attempts = models.PositiveIntegerField(default=0)
     locked_until = models.DateTimeField(null=True, blank=True)
 
+    # Última actividad autenticada (cierre por inactividad)
+    ultima_actividad = models.DateTimeField(null=True, blank=True)
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -181,11 +184,17 @@ class Notificacion(TimeStampedModel):
         RESPUESTA_INVITACION = "RESPUESTA_INVITACION", "Respuesta a invitación"
         RESPUESTA_SOLICITUD = "RESPUESTA_SOLICITUD", "Respuesta a solicitud"
         INSCRIPCION_CANCELADA = "INSCRIPCION_CANCELADA", "Inscripción cancelada"
+        CONVOCATORIA = "CONVOCATORIA", "Nueva convocatoria"
+        RESPUESTA_CONVOCATORIA = "RESPUESTA_CONVOCATORIA", "Respuesta a convocatoria"
+        CONVOCATORIA_CANCELADA = "CONVOCATORIA_CANCELADA", "Convocatoria cancelada"
+        INVITACION_ENTRENADOR = "INVITACION_ENTRENADOR", "Invitación a equipo"
+        RESPUESTA_INVITACION_ENTRENADOR = "RESPUESTA_INVITACION_ENTRENADOR", "Respuesta a invitación de equipo"
+        INVITACION_ENTRENADOR_CANCELADA = "INVITACION_ENTRENADOR_CANCELADA", "Invitación a equipo cancelada"
 
     user = models.ForeignKey(
         User, on_delete=models.CASCADE, related_name="notificaciones"
     )
-    tipo = models.CharField(max_length=30, choices=Tipo.choices)
+    tipo = models.CharField(max_length=40, choices=Tipo.choices)
     titulo = models.CharField(max_length=150)
     mensaje = models.TextField()
     url = models.CharField(max_length=255, blank=True)

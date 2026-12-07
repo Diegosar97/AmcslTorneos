@@ -22,6 +22,7 @@ import {
   Field,
   Input,
   Loading,
+  Modal,
   PageHeader,
   SectionCard,
   Select,
@@ -59,6 +60,21 @@ export default function EquipoDetailPage() {
   const [coachId, setCoachId] = useState("");
   const [coachError, setCoachError] = useState("");
   const [asignando, setAsignando] = useState(false);
+
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [coachSearch, setCoachSearch] = useState("");
+  const [filtroTipo, setFiltroTipo] = useState("");
+  const [coachResults, setCoachResults] = useState([]);
+  const [loadingCoaches, setLoadingCoaches] = useState(false);
+  const [tiposEntrenamiento, setTiposEntrenamiento] = useState([]);
+  const [pendingCoachInvites, setPendingCoachInvites] = useState([]);
+  const [invitingCoachId, setInvitingCoachId] = useState(null);
+  const [cancelingInviteId, setCancelingInviteId] = useState(null);
+
+  const pendingCoachIds = useMemo(
+    () => new Set(pendingCoachInvites.map((item) => item.entrenador)),
+    [pendingCoachInvites]
+  );
 
   const [retirando, setRetirando] = useState(null);
 
@@ -101,12 +117,38 @@ export default function EquipoDetailPage() {
     }
   }
 
+  async function loadPendingCoachInvites() {
+    try {
+      const response = await api.get(
+        `/equipos/invitaciones-entrenador/?equipo=${id}&estado=PENDIENTE`
+      );
+      setPendingCoachInvites(unwrap(response.data));
+    } catch {
+      setPendingCoachInvites([]);
+    }
+  }
+
+  async function loadTiposEntrenamiento() {
+    try {
+      const response = await api.get("/catalogos/tipos-entrenamiento/");
+      setTiposEntrenamiento(unwrap(response.data));
+    } catch {
+      setTiposEntrenamiento([]);
+    }
+  }
+
   async function loadAll() {
     setLoading(true);
     setError("");
     try {
       await loadEquipo();
-      await Promise.all([loadPlantilla(), loadEntrenadores(), loadInvitaciones()]);
+      await Promise.all([
+        loadPlantilla(),
+        loadEntrenadores(),
+        loadInvitaciones(),
+        loadPendingCoachInvites(),
+        loadTiposEntrenamiento(),
+      ]);
     } catch (err) {
       setError(err.response?.data?.detail || "No se pudo cargar el equipo.");
     } finally {
@@ -199,6 +241,77 @@ export default function EquipoDetailPage() {
       setAsignando(false);
     }
   }
+
+  async function buscarEntrenadores(texto = coachSearch) {
+    if (!equipo) return;
+    setLoadingCoaches(true);
+    try {
+      const params = new URLSearchParams({
+        deporte: String(equipo.deporte),
+        equipo: String(id),
+      });
+      if (texto.trim()) params.set("q", texto.trim());
+      if (filtroTipo) params.set("tipo", filtroTipo);
+      const response = await api.get(
+        `/equipos/entrenadores/disponibles/?${params.toString()}`
+      );
+      setCoachResults(unwrap(response.data));
+    } catch {
+      toast.error("No se pudieron buscar entrenadores.");
+      setCoachResults([]);
+    } finally {
+      setLoadingCoaches(false);
+    }
+  }
+
+  function abrirInvitarCoach() {
+    setInviteOpen(true);
+    setCoachSearch("");
+    setFiltroTipo("");
+  }
+
+  async function invitarCoach(coach) {
+    setInvitingCoachId(coach.id);
+    try {
+      await api.post("/equipos/invitaciones-entrenador/invitar/", {
+        equipo: Number(id),
+        entrenador: coach.id,
+      });
+      toast.success(`Invitación enviada a ${coach.nombre}.`);
+      setCoachResults((current) => current.filter((item) => item.id !== coach.id));
+      await loadPendingCoachInvites();
+    } catch (err) {
+      toast.error(
+        err.response?.data?.detail || "No se pudo enviar la invitación."
+      );
+    } finally {
+      setInvitingCoachId(null);
+    }
+  }
+
+  async function cancelarInvitacionCoach(invitacion) {
+    setCancelingInviteId(invitacion.id);
+    try {
+      await api.post(
+        `/equipos/invitaciones-entrenador/${invitacion.id}/cancelar/`
+      );
+      toast.success("Invitación cancelada.");
+      await loadPendingCoachInvites();
+    } catch (err) {
+      toast.error(err.response?.data?.detail || "No se pudo cancelar.");
+    } finally {
+      setCancelingInviteId(null);
+    }
+  }
+
+  useEffect(() => {
+    if (!inviteOpen || !equipo) return undefined;
+    const timer = setTimeout(() => {
+      buscarEntrenadores(coachSearch);
+    }, 350);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inviteOpen, coachSearch, filtroTipo, equipo?.deporte]);
 
   if (loading) return <Loading label="Cargando equipo…" />;
 
@@ -324,6 +437,11 @@ export default function EquipoDetailPage() {
           title="Entrenadores"
           subtitle="Cuerpo técnico del equipo"
           icon={UserCog}
+          actions={
+            <Button size="sm" icon={UserPlus} onClick={abrirInvitarCoach}>
+              Invitar entrenador
+            </Button>
+          }
         >
           <div className="space-y-3 p-4">
             {entrenadores.length ? (
@@ -343,11 +461,20 @@ export default function EquipoDetailPage() {
                     <div>
                       <p className="text-sm font-bold text-slate-800">{coach.nombre}</p>
                       <p className="text-xs text-slate-500">
-                        {coach.tipo_entrenamiento} · {coach.email}
+                        {(coach.tipos_entrenamiento || [])
+                          .map((tipo) => tipo.nombre)
+                          .join(", ") || "Sin tipo"}{" "}
+                        · {coach.email}
                       </p>
                     </div>
                   </div>
-                  <Badge tone="blue">{coach.deporte_nombre}</Badge>
+                  <div className="flex flex-wrap gap-1">
+                    {(coach.deportes || []).map((deporte) => (
+                      <Badge key={deporte.id} tone="blue">
+                        {deporte.nombre}
+                      </Badge>
+                    ))}
+                  </div>
                 </div>
               ))
             ) : (
@@ -355,6 +482,42 @@ export default function EquipoDetailPage() {
                 Este equipo no tiene entrenadores asignados.
               </p>
             )}
+
+            {pendingCoachInvites.length ? (
+              <div className="border-t border-slate-100 pt-3">
+                <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                  Invitaciones pendientes
+                </p>
+                <div className="space-y-2">
+                  {pendingCoachInvites.map((invitacion) => (
+                    <div
+                      key={invitacion.id}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-amber-100 bg-amber-50/60 px-3 py-2"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-slate-700">
+                          {invitacion.entrenador_nombre}
+                        </p>
+                        <p className="truncate text-xs text-slate-500">
+                          {invitacion.entrenador_email}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Badge tone="amber">Pendiente</Badge>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => cancelarInvitacionCoach(invitacion)}
+                          disabled={cancelingInviteId === invitacion.id}
+                        >
+                          Cancelar
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
 
             <form
               onSubmit={asignarEntrenador}
@@ -371,7 +534,11 @@ export default function EquipoDetailPage() {
                 >
                   <option value="">Selecciona un entrenador…</option>
                   {entrenadores
-                    .filter((coach) => !(coach.equipos_ids || []).map(Number).includes(Number(id)))
+                    .filter(
+                      (coach) =>
+                        !(coach.equipos_ids || []).map(Number).includes(Number(id)) &&
+                        !pendingCoachIds.has(coach.id)
+                    )
                     .map((coach) => (
                       <option key={coach.id} value={coach.id}>
                         {coach.nombre}
@@ -478,6 +645,107 @@ export default function EquipoDetailPage() {
           )}
         </SectionCard>
       </div>
+
+      <Modal
+        open={inviteOpen}
+        onClose={() => setInviteOpen(false)}
+        title="Invitar entrenador"
+        subtitle={`Entrenadores de ${equipo?.deporte_nombre || "este deporte"} disponibles para este equipo.`}
+        footer={
+          <Button variant="ghost" onClick={() => setInviteOpen(false)}>
+            Cerrar
+          </Button>
+        }
+      >
+        <div className="space-y-4">
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              buscarEntrenadores(coachSearch);
+            }}
+            className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_180px_auto]"
+          >
+            <Input
+              placeholder="Buscar por nombre o correo…"
+              value={coachSearch}
+              onChange={(event) => setCoachSearch(event.target.value)}
+            />
+            <Select
+              value={filtroTipo}
+              onChange={(event) => setFiltroTipo(event.target.value)}
+            >
+              <option value="">Todos los tipos</option>
+              {tiposEntrenamiento.map((tipo) => (
+                <option key={tipo.id} value={tipo.id}>
+                  {tipo.nombre}
+                </option>
+              ))}
+            </Select>
+            <Button type="submit" icon={Search} disabled={loadingCoaches}>
+              {loadingCoaches ? "Buscando…" : "Buscar"}
+            </Button>
+          </form>
+
+          {loadingCoaches ? (
+            <p className="text-sm text-slate-500">Cargando entrenadores…</p>
+          ) : coachResults.length ? (
+            <div className="space-y-2">
+              {coachResults.map((coach) => (
+                <div
+                  key={coach.id}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-slate-100 p-3"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    {coach.foto ? (
+                      <img
+                        src={coach.foto}
+                        alt={coach.nombre}
+                        className="h-10 w-10 rounded-xl object-cover"
+                      />
+                    ) : (
+                      <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-ink-900 text-orange-400">
+                        <UserCog className="h-5 w-5" />
+                      </span>
+                    )}
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold text-slate-800">
+                        {coach.nombre}
+                      </p>
+                      <p className="truncate text-xs text-slate-500">
+                        {coach.email}
+                      </p>
+                      <p className="truncate text-xs text-slate-400">
+                        {(coach.tipos_entrenamiento || [])
+                          .map((tipo) => tipo.nombre)
+                          .join(", ") || "Sin tipo"}{" "}
+                        ·{" "}
+                        {(coach.deportes || [])
+                          .map((deporte) => deporte.nombre)
+                          .join(", ")}
+                      </p>
+                      <p className="text-[11px] text-slate-400">
+                        {coach.equipos_ids?.length || 0} equipo(s) actualmente
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    size="sm"
+                    icon={UserPlus}
+                    onClick={() => invitarCoach(coach)}
+                    disabled={invitingCoachId === coach.id}
+                  >
+                    {invitingCoachId === coach.id ? "Enviando…" : "Invitar"}
+                  </Button>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="rounded-xl bg-slate-50 px-3 py-3 text-sm text-slate-500">
+              No hay entrenadores disponibles de este deporte para invitar.
+            </p>
+          )}
+        </div>
+      </Modal>
     </div>
   );
 }

@@ -6,6 +6,7 @@ from .models import (
     EstadisticaPerfil,
     Posicion,
     RangoEdad,
+    TipoEntrenamiento,
     TipoSesionEntrenamiento,
 )
 
@@ -57,4 +58,10 @@ class RangoEdadSerializer(serializers.ModelSerializer):
 class TipoSesionEntrenamientoSerializer(serializers.ModelSerializer):
     class Meta:
         model = TipoSesionEntrenamiento
+        fields = ["id", "nombre", "descripcion", "is_active"]
+
+
+class TipoEntrenamientoSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = TipoEntrenamiento
         fields = ["id", "nombre", "descripcion", "is_active"]

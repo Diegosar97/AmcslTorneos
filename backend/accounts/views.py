@@ -1,4 +1,6 @@
 """Vistas de autenticación y ciclo de vida de cuenta."""
+from datetime import timedelta
+
 from django.contrib.auth import authenticate
 from django.utils import timezone
 from rest_framework import status, viewsets
@@ -7,11 +9,16 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
+from rest_framework_simplejwt.views import TokenRefreshView
+
+from core.models import ConfiguracionSistema
+from core.permissions import IsAdminActivo
 
 from .emails import send_activation_email, send_login_alert, send_password_reset_email
 from .models import Notificacion, OneTimeToken, TokenPurpose, User
 from .serializers import (
     ActivateAccountSerializer,
+    ConfiguracionSistemaSerializer,
     LoginSerializer,
     NotificacionSerializer,
     PasswordResetConfirmSerializer,
@@ -80,6 +87,8 @@ class LoginView(APIView):
             return Response({"detail": "Credenciales inválidas."}, status=status.HTTP_401_UNAUTHORIZED)
 
         user.reset_failed_login()
+        user.ultima_actividad = timezone.now()
+        user.save(update_fields=["ultima_actividad"])
 
         return Response({
             "user": UserPublicSerializer(user).data,
@@ -113,6 +122,8 @@ class SelectRoleView(APIView):
         if not user.has_role(rol):
             return Response({"detail": "No tienes ese rol."}, status=status.HTTP_403_FORBIDDEN)
 
+        user.ultima_actividad = timezone.now()
+        user.save(update_fields=["ultima_actividad"])
         tokens = _tokens_for(user, rol_activo=rol)
         return Response({
             "user": UserPublicSerializer(user).data,
@@ -129,6 +140,8 @@ class SwitchRoleView(APIView):
         rol = request.data.get("rol")
         if not rol or not request.user.has_role(rol):
             return Response({"detail": "No tienes ese rol."}, status=status.HTTP_403_FORBIDDEN)
+        request.user.ultima_actividad = timezone.now()
+        request.user.save(update_fields=["ultima_actividad"])
         tokens = _tokens_for(request.user, rol_activo=rol)
         return Response({"rol_activo": rol, **tokens})
 
@@ -256,3 +269,100 @@ class NotificacionViewSet(viewsets.ReadOnlyModelViewSet):
     def no_leidas(self, request):
         count = self.get_queryset().filter(leida=False).count()
         return Response({"count": count})
+
+
+class ConfiguracionSistemaView(APIView):
+    """Lectura para autenticados; edición solo para Admin activo."""
+
+    def get_permissions(self):
+        if self.request.method in ("GET", "HEAD", "OPTIONS"):
+            return [IsAuthenticated()]
+        return [IsAdminActivo()]
+
+    def get(self, request):
+        config = ConfiguracionSistema.get_solo()
+        return Response(ConfiguracionSistemaSerializer(config).data)
+
+    def patch(self, request):
+        config = ConfiguracionSistema.get_solo()
+        ser = ConfiguracionSistemaSerializer(config, data=request.data, partial=True)
+        ser.is_valid(raise_exception=True)
+        ser.save()
+        return Response(ser.data)
+
+
+class ExtenderSesionView(APIView):
+    """Extiende la sesión usando el refresh token, con un margen de gracia."""
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        refresh = request.data.get("refresh")
+        if not refresh:
+            return Response(
+                {"detail": "Refresh token requerido."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            token = RefreshToken(refresh)
+            user = User.objects.get(pk=token["user_id"])
+        except Exception:
+            return Response(
+                {"detail": "Refresh token inválido.", "code": "refresh_invalido"},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        config = ConfiguracionSistema.get_solo()
+        minutos = config.tiempo_inactividad_minutos or 0
+        ahora = timezone.now()
+        if minutos > 0 and user.ultima_actividad:
+            limite = user.ultima_actividad + timedelta(minutes=minutos)
+            gracia = timedelta(
+                seconds=max(config.segundos_aviso_inactividad or 30, 60)
+            )
+            if ahora > limite + gracia:
+                return Response(
+                    {
+                        "detail": "Sesión cerrada por inactividad.",
+                        "code": "inactividad",
+                    },
+                    status=status.HTTP_401_UNAUTHORIZED,
+                )
+
+        user.ultima_actividad = ahora
+        user.save(update_fields=["ultima_actividad"])
+        return Response({"detail": "Sesión extendida."})
+
+
+class InactivityTokenRefreshView(TokenRefreshView):
+    """Rechaza el refresh si la sesión superó el tiempo de inactividad."""
+
+    def post(self, request, *args, **kwargs):
+        refresh = request.data.get("refresh")
+        if refresh:
+            try:
+                token = RefreshToken(refresh)
+                user = User.objects.get(pk=token["user_id"])
+            except Exception:
+                return super().post(request, *args, **kwargs)
+
+            config = ConfiguracionSistema.get_solo()
+            minutos = config.tiempo_inactividad_minutos or 0
+            ahora = timezone.now()
+            if (
+                minutos > 0
+                and user.ultima_actividad
+                and ahora > user.ultima_actividad + timedelta(minutes=minutos)
+            ):
+                return Response(
+                    {
+                        "detail": "Sesión cerrada por inactividad.",
+                        "code": "inactividad",
+                    },
+                    status=status.HTTP_401_UNAUTHORIZED,
+                )
+            user.ultima_actividad = ahora
+            user.save(update_fields=["ultima_actividad"])
+
+        return super().post(request, *args, **kwargs)

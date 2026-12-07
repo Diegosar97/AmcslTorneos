@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowRight, KeyRound, Mail, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import AuthShell from "../components/AuthShell.jsx";
@@ -24,6 +24,8 @@ const ROL_LABEL = {
 export default function LoginPage() {
   const { login, selectRole } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const motivo = searchParams.get("motivo");
   const [step, setStep] = useState("creds");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -136,6 +138,14 @@ export default function LoginPage() {
         )
       }
     >
+      {motivo === "inactividad" ? (
+        <div className="mb-4">
+          <Alert tone="info">
+            Tu sesión se cerró por inactividad. Vuelve a iniciar sesión.
+          </Alert>
+        </div>
+      ) : null}
+
       {error ? (
         <div className="mb-4">
           <Alert tone="danger">{error}</Alert>

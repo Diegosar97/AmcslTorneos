@@ -21,7 +21,7 @@ from django.core.exceptions import ValidationError
 from django.db import models
 
 from accounts.models import ROLE_DUENO, ROLE_ENTRENADOR, ROLE_JUGADOR
-from catalogos.models import Deporte, Posicion
+from catalogos.models import Deporte, Posicion, RangoEdad, TipoEntrenamiento
 from core.models import SoftDeleteModel
 
 
@@ -85,32 +85,52 @@ class Equipo(SoftDeleteModel):
 
 
 # -- Entrenador ---------------------------------------------------------------
-TIPOS_ENTRENAMIENTO = [
-    ("FISICO", "Físico"),
-    ("TECNICO", "Técnico"),
-    ("AMBOS", "Ambos"),
-]
-
-
 class Entrenador(SoftDeleteModel):
     """
     La cuenta User ya existe (creada por el flujo de alta). Entrenador es el
-    perfil deportivo asociado: guarda deporte, foto, tipo y los equipos a los
-    que dirige (todos del mismo deporte).
+    perfil deportivo asociado: guarda deportes, foto, especialidades y los
+    equipos a los que dirige.
     """
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
         related_name="perfil_entrenador",
     )
-    deporte = models.ForeignKey(Deporte, on_delete=models.PROTECT, related_name="entrenadores")
-    tipo_entrenamiento = models.CharField(max_length=10, choices=TIPOS_ENTRENAMIENTO)
     foto = models.ImageField(upload_to="entrenadores/fotos/", validators=[validate_image])
+
+    # Perfil ampliado
+    deportes = models.ManyToManyField(
+        Deporte, related_name="entrenadores_perfil", blank=True
+    )
+    tipos_entrenamiento = models.ManyToManyField(
+        TipoEntrenamiento, related_name="entrenadores", blank=True
+    )
+    acerca_de = models.TextField(blank=True)
+    experiencia_anios = models.PositiveSmallIntegerField(null=True, blank=True)
+    logros = models.TextField(blank=True)
+    disponibilidad = models.CharField(
+        max_length=30,
+        choices=[
+            ("TIEMPO_COMPLETO", "Tiempo completo"),
+            ("MEDIO_TIEMPO", "Medio tiempo"),
+            ("FINES_SEMANA", "Fines de semana"),
+            ("FLEXIBLE", "Flexible"),
+        ],
+        blank=True,
+    )
+    ciudad = models.CharField(max_length=100, blank=True)
+    telefono = models.CharField(max_length=30, blank=True)
+    idiomas = models.CharField(max_length=200, blank=True)
+    filosofia = models.TextField(blank=True)
+    categorias_edad = models.ManyToManyField(
+        RangoEdad, related_name="entrenadores", blank=True
+    )
 
     equipos = models.ManyToManyField(Equipo, related_name="entrenadores", blank=True)
 
     def __str__(self):
-        return f"Entrenador {self.user.nombre} ({self.deporte.nombre})"
+        deportes = ", ".join(self.deportes.values_list("nombre", flat=True))
+        return f"Entrenador {self.user.nombre} ({deportes or 'Sin deporte'})"
 
     def save(self, *args, **kwargs):
         super().save(*args, **kwargs)
@@ -118,11 +138,33 @@ class Entrenador(SoftDeleteModel):
             resize_to_max(self.foto, 1024)
 
     def asociar_equipo(self, equipo: Equipo):
-        if equipo.deporte_id != self.deporte_id:
+        if not self.deportes.filter(pk=equipo.deporte_id).exists():
             raise ValidationError(
-                "El equipo pertenece a un deporte distinto al del entrenador."
+                "El equipo pertenece a un deporte que el entrenador no tiene registrado."
             )
         self.equipos.add(equipo)
+
+    @property
+    def porcentaje_perfil(self) -> int:
+        checks = [
+            self.deportes.exists(),
+            self.tipos_entrenamiento.exists(),
+            bool(self.acerca_de.strip()),
+            self.experiencia_anios is not None,
+            bool(self.logros.strip()),
+            bool(self.disponibilidad),
+            bool(self.ciudad.strip()),
+            bool(self.telefono.strip()),
+            bool(self.idiomas.strip()),
+            bool(self.filosofia.strip()),
+            self.categorias_edad.exists(),
+            bool(self.foto),
+        ]
+        return round(sum(1 for check in checks if check) / len(checks) * 100)
+
+    @property
+    def perfil_completo(self) -> bool:
+        return self.porcentaje_perfil == 100
 
 
 # -- Jugador ------------------------------------------------------------------
@@ -225,3 +267,131 @@ class InvitacionJugador(SoftDeleteModel):
             raise ValidationError(
                 "El equipo y el jugador pertenecen a deportes distintos."
             )
+
+
+# -- Invitaciones a entrenadores ----------------------------------------------
+class InvitacionEntrenador(SoftDeleteModel):
+    """Invitación de un Dueño a un Entrenador existente para unirse a su equipo."""
+
+    ESTADOS = [
+        ("PENDIENTE", "Pendiente"),
+        ("ACEPTADA", "Aceptada"),
+        ("RECHAZADA", "Rechazada"),
+        ("CANCELADA", "Cancelada"),
+    ]
+
+    equipo = models.ForeignKey(
+        Equipo, on_delete=models.PROTECT, related_name="invitaciones_entrenador"
+    )
+    entrenador = models.ForeignKey(
+        Entrenador, on_delete=models.PROTECT, related_name="invitaciones_equipo"
+    )
+    invitado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="+",
+    )
+    estado = models.CharField(
+        max_length=10, choices=ESTADOS, default="PENDIENTE"
+    )
+    motivo = models.CharField(max_length=255, blank=True)
+    respondida_en = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["equipo", "entrenador"],
+                condition=models.Q(estado="PENDIENTE"),
+                name="unique_invitacion_entrenador_pendiente",
+            )
+        ]
+        indexes = [
+            models.Index(fields=["equipo", "estado"]),
+            models.Index(fields=["entrenador", "estado"]),
+        ]
+
+    def __str__(self):
+        return f"{self.entrenador.user.nombre} → {self.equipo.nombre} ({self.estado})"
+
+    def clean(self):
+        if (
+            self.equipo_id
+            and self.entrenador_id
+            and not self.entrenador.deportes.filter(
+                pk=self.equipo.deporte_id
+            ).exists()
+        ):
+            raise ValidationError(
+                "El entrenador no tiene registrado el deporte del equipo."
+            )
+
+
+# -- Convocatorias de jugadores -----------------------------------------------
+class Convocatoria(SoftDeleteModel):
+    """Citación de un entrenador a los jugadores de uno de sus equipos."""
+
+    class Tipo(models.TextChoices):
+        PARTIDO = "PARTIDO", "Partido"
+        ENTRENAMIENTO = "ENTRENAMIENTO", "Entrenamiento"
+
+    class Estado(models.TextChoices):
+        BORRADOR = "BORRADOR", "Borrador"
+        PUBLICADA = "PUBLICADA", "Publicada"
+        CERRADA = "CERRADA", "Cerrada"
+        CANCELADA = "CANCELADA", "Cancelada"
+
+    equipo = models.ForeignKey(
+        Equipo, on_delete=models.CASCADE, related_name="convocatorias"
+    )
+    entrenador = models.ForeignKey(
+        Entrenador, on_delete=models.PROTECT, related_name="convocatorias"
+    )
+    tipo = models.CharField(max_length=20, choices=Tipo.choices)
+    titulo = models.CharField(max_length=150)
+    descripcion = models.TextField(blank=True)
+    lugar = models.CharField(max_length=150, blank=True)
+    rival = models.CharField(max_length=150, blank=True)
+    fecha_hora = models.DateTimeField()
+    fecha_limite_respuesta = models.DateTimeField(null=True, blank=True)
+    estado = models.CharField(
+        max_length=15, choices=Estado.choices, default=Estado.BORRADOR
+    )
+
+    class Meta:
+        ordering = ["-fecha_hora"]
+        indexes = [
+            models.Index(fields=["equipo", "estado"]),
+            models.Index(fields=["entrenador", "estado"]),
+        ]
+
+    def __str__(self):
+        return f"{self.titulo} ({self.equipo.nombre})"
+
+
+class ConvocatoriaJugador(SoftDeleteModel):
+    """Respuesta individual de un jugador a una convocatoria."""
+
+    class Estado(models.TextChoices):
+        PENDIENTE = "PENDIENTE", "Pendiente"
+        CONFIRMADO = "CONFIRMADO", "Confirmado"
+        RECHAZADO = "RECHAZADO", "Rechazado"
+
+    convocatoria = models.ForeignKey(
+        Convocatoria, on_delete=models.CASCADE, related_name="convocados"
+    )
+    jugador = models.ForeignKey(
+        Jugador, on_delete=models.PROTECT, related_name="convocatorias"
+    )
+    estado = models.CharField(
+        max_length=15, choices=Estado.choices, default=Estado.PENDIENTE
+    )
+    motivo = models.CharField(max_length=255, blank=True)
+    respondido_en = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        unique_together = ("convocatoria", "jugador")
+        ordering = ["jugador__user__nombre"]
+
+    def __str__(self):
+        return f"{self.jugador.user.nombre} → {self.convocatoria.titulo}"

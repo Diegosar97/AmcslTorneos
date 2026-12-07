@@ -4,6 +4,7 @@ import {
   ArrowRight,
   BadgeCheck,
   CalendarDays,
+  ClipboardList,
   Mail,
   Shield,
   Sparkles,
@@ -23,6 +24,7 @@ import {
   SectionCard,
   StatCard,
 } from "./ui.jsx";
+import NotificacionesPanel from "./NotificacionesPanel.jsx";
 import { api } from "../api/client";
 import { formatCo } from "../utils/datetime";
 
@@ -67,6 +69,7 @@ function ProfileRow({ icon: Icon, label, value }) {
 
 export default function JugadorDashboard({ user }) {
   const [profile, setProfile] = useState(null);
+  const [convocatorias, setConvocatorias] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -91,6 +94,19 @@ export default function JugadorDashboard({ user }) {
       })
       .finally(() => {
         if (active) setLoading(false);
+      });
+    api
+      .get("/equipos/convocatorias/")
+      .then((response) => {
+        if (!active) return;
+        setConvocatorias(
+          Array.isArray(response.data)
+            ? response.data
+            : response.data?.results || []
+        );
+      })
+      .catch(() => {
+        if (active) setConvocatorias([]);
       });
     return () => {
       active = false;
@@ -135,6 +151,11 @@ export default function JugadorDashboard({ user }) {
     .filter(Boolean)
     .sort()[0];
   const estado = resumen.estado === "CON_EQUIPO" ? "Con equipo" : "Agente libre";
+  const convocatoriasPendientes = convocatorias.filter(
+    (item) =>
+      item.estado === "PUBLICADA" &&
+      (!item.mi_estado || item.mi_estado === "PENDIENTE")
+  ).length;
 
   return (
     <div className="animate-fade-up">
@@ -199,6 +220,12 @@ export default function JugadorDashboard({ user }) {
               className="inline-flex h-11 items-center gap-2 rounded-xl bg-orange-500 px-5 text-sm font-bold text-white shadow-glow transition hover:bg-orange-600"
             >
               Invitaciones <ArrowRight className="h-4 w-4" />
+            </Link>
+            <Link
+              to="/convocatorias"
+              className="inline-flex h-11 items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-5 text-sm font-semibold text-white transition hover:bg-white/10"
+            >
+              Convocatorias
             </Link>
             <Link
               to="/cuenta"
@@ -409,6 +436,29 @@ export default function JugadorDashboard({ user }) {
           </SectionCard>
 
           <SectionCard
+            title="Convocatorias"
+            subtitle="Citaciones de tus entrenadores"
+            icon={ClipboardList}
+          >
+            <div className="space-y-3 p-4">
+              <div className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2.5">
+                <span className="text-sm font-medium text-slate-600">
+                  Por responder
+                </span>
+                <Badge tone={convocatoriasPendientes ? "amber" : "neutral"}>
+                  {convocatoriasPendientes}
+                </Badge>
+              </div>
+              <Link
+                to="/convocatorias"
+                className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 transition hover:border-orange-300 hover:text-orange-600"
+              >
+                Ver convocatorias <ArrowRight className="h-4 w-4" />
+              </Link>
+            </div>
+          </SectionCard>
+
+          <SectionCard
             title="Estado de cuenta"
             subtitle="Resumen de tu actividad"
             icon={BadgeCheck}
@@ -439,6 +489,10 @@ export default function JugadorDashboard({ user }) {
             </div>
           </SectionCard>
         </div>
+      </div>
+
+      <div className="mt-5">
+        <NotificacionesPanel />
       </div>
     </div>
   );

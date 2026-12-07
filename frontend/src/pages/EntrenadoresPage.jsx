@@ -33,17 +33,11 @@ import {
   validateImage,
 } from "../utils/validation.js";
 
-const TIPOS = [
-  { value: "FISICO", label: "Físico" },
-  { value: "TECNICO", label: "Técnico" },
-  { value: "AMBOS", label: "Ambos" },
-];
-
 const EMPTY = {
   nombre: "",
   email: "",
-  deporte: "",
-  tipo_entrenamiento: "AMBOS",
+  deportes: [],
+  tipos_entrenamiento: [],
   foto: null,
   equipo_inicial: "",
 };
@@ -57,13 +51,10 @@ function initials(name = "") {
   return parts.map((part) => part[0]?.toUpperCase() || "").join("") || "E";
 }
 
-function tipoLabel(value) {
-  return TIPOS.find((tipo) => tipo.value === value)?.label || value;
-}
-
 export default function EntrenadoresPage() {
   const [entrenadores, setEntrenadores] = useState([]);
   const [deportes, setDeportes] = useState([]);
+  const [tiposEntrenamiento, setTiposEntrenamiento] = useState([]);
   const [equipos, setEquipos] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -79,13 +70,15 @@ export default function EntrenadoresPage() {
   async function load() {
     setLoading(true);
     try {
-      const [entrenadoresResponse, deportesResponse, equiposResponse] = await Promise.all([
+      const [entrenadoresResponse, deportesResponse, tiposResponse, equiposResponse] = await Promise.all([
         api.get("/equipos/entrenadores/"),
         api.get("/catalogos/deportes/"),
+        api.get("/catalogos/tipos-entrenamiento/"),
         api.get("/equipos/equipos/"),
       ]);
       setEntrenadores(unwrap(entrenadoresResponse.data));
       setDeportes(unwrap(deportesResponse.data));
+      setTiposEntrenamiento(unwrap(tiposResponse.data));
       setEquipos(unwrap(equiposResponse.data));
     } catch {
       toast.error("No se pudieron cargar los entrenadores.");
@@ -104,15 +97,21 @@ export default function EntrenadoresPage() {
   );
 
   const equiposDeporte = useMemo(
-    () => equipos.filter((equipo) => String(equipo.deporte) === String(form.deporte)),
-    [equipos, form.deporte]
+    () =>
+      equipos.filter((equipo) =>
+        form.deportes.map(Number).includes(Number(equipo.deporte))
+      ),
+    [equipos, form.deportes]
   );
 
   const filtrados = useMemo(() => {
     const texto = busqueda.trim().toLowerCase();
     return entrenadores.filter((entrenador) => {
       const coincideDeporte =
-        !filtroDeporte || String(entrenador.deporte) === String(filtroDeporte);
+        !filtroDeporte ||
+        (entrenador.deportes || []).some(
+          (deporte) => String(deporte.id) === String(filtroDeporte)
+        );
       const coincideTexto =
         !texto ||
         entrenador.nombre.toLowerCase().includes(texto) ||
@@ -124,10 +123,16 @@ export default function EntrenadoresPage() {
   const resumen = useMemo(
     () => ({
       total: entrenadores.length,
-      fisicos: entrenadores.filter((entrenador) => entrenador.tipo_entrenamiento === "FISICO")
-        .length,
-      tecnicos: entrenadores.filter((entrenador) => entrenador.tipo_entrenamiento === "TECNICO")
-        .length,
+      fisicos: entrenadores.filter((entrenador) =>
+        (entrenador.tipos_entrenamiento || []).some((tipo) =>
+          tipo.nombre.toLowerCase().includes("físico")
+        )
+      ).length,
+      tecnicos: entrenadores.filter((entrenador) =>
+        (entrenador.tipos_entrenamiento || []).some((tipo) =>
+          tipo.nombre.toLowerCase().includes("técnico")
+        )
+      ).length,
       equipos: equipos.length,
     }),
     [entrenadores, equipos]
@@ -146,21 +151,50 @@ export default function EntrenadoresPage() {
     setErrors((current) => ({ ...current, [field]: "" }));
   }
 
-  function cambiarDeporte(value) {
-    setForm((current) => ({ ...current, deporte: value, equipo_inicial: "" }));
+  function toggleDeporte(id) {
+    setForm((current) => {
+      const existe = current.deportes.includes(id);
+      if (!existe && current.deportes.length >= 3) return current;
+      const deportes = existe
+        ? current.deportes.filter((item) => item !== id)
+        : [...current.deportes, id];
+      return {
+        ...current,
+        deportes,
+        equipo_inicial: deportes.includes(Number(current.equipo_inicial))
+          ? current.equipo_inicial
+          : "",
+      };
+    });
     setError("");
-    setErrors((current) => ({ ...current, deporte: "", equipo_inicial: "" }));
+    setErrors((current) => ({ ...current, deportes: "", equipo_inicial: "" }));
+  }
+
+  function toggleTipo(id) {
+    setForm((current) => ({
+      ...current,
+      tipos_entrenamiento: current.tipos_entrenamiento.includes(id)
+        ? current.tipos_entrenamiento.filter((item) => item !== id)
+        : [...current.tipos_entrenamiento, id],
+    }));
+    setError("");
+    setErrors((current) => ({ ...current, tipos_entrenamiento: "" }));
   }
 
   function validate() {
     return {
       nombre: required(form.nombre, "El nombre del entrenador es obligatorio."),
       email: required(form.email, "El correo es obligatorio.") || emailError(form.email),
-      deporte: required(form.deporte, "Selecciona un deporte."),
-      tipo_entrenamiento: required(
-        form.tipo_entrenamiento,
-        "Selecciona un tipo de entrenamiento."
-      ),
+      deportes:
+        form.deportes.length === 0
+          ? "Selecciona al menos un deporte."
+          : form.deportes.length > 3
+            ? "Puedes seleccionar máximo 3 deportes."
+            : "",
+      tipos_entrenamiento:
+        form.tipos_entrenamiento.length === 0
+          ? "Selecciona al menos un tipo de entrenamiento."
+          : "",
       foto:
         required(form.foto, "La foto es obligatoria.") ||
         validateImage(form.foto),
@@ -181,8 +215,10 @@ export default function EntrenadoresPage() {
       const data = new FormData();
       data.append("nombre", form.nombre);
       data.append("email", form.email);
-      data.append("deporte", form.deporte);
-      data.append("tipo_entrenamiento", form.tipo_entrenamiento);
+      form.deportes.forEach((deporteId) => data.append("deportes", deporteId));
+      form.tipos_entrenamiento.forEach((tipoId) =>
+        data.append("tipos_entrenamiento", tipoId)
+      );
       data.append("foto", form.foto);
       if (form.equipo_inicial) data.append("equipo_inicial", form.equipo_inicial);
 
@@ -197,8 +233,8 @@ export default function EntrenadoresPage() {
       const { fieldErrors, general } = parseApiErrors(err.response?.data, [
         "nombre",
         "email",
-        "deporte",
-        "tipo_entrenamiento",
+        "deportes",
+        "tipos_entrenamiento",
         "foto",
         "equipo_inicial",
       ]);
@@ -291,7 +327,11 @@ export default function EntrenadoresPage() {
                   </span>
                 )}
                 <div className="absolute right-3 top-3">
-                  <Badge tone="dark">{tipoLabel(entrenador.tipo_entrenamiento)}</Badge>
+                  <Badge tone="dark">
+                    {(entrenador.tipos_entrenamiento || [])
+                      .map((tipo) => tipo.nombre)
+                      .join(" · ") || "Sin tipo"}
+                  </Badge>
                 </div>
               </div>
               <div className="p-4">
@@ -299,8 +339,12 @@ export default function EntrenadoresPage() {
                   {entrenador.nombre}
                 </h3>
                 <p className="truncate text-xs text-slate-500">{entrenador.email}</p>
-                <div className="mt-2">
-                  <Badge tone="blue">{entrenador.deporte_nombre}</Badge>
+                <div className="mt-2 flex flex-wrap gap-1">
+                  {(entrenador.deportes || []).map((deporte) => (
+                    <Badge key={deporte.id} tone="blue">
+                      {deporte.nombre}
+                    </Badge>
+                  ))}
                 </div>
                 <div className="mt-3 border-t border-slate-100 pt-3">
                   <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
@@ -359,38 +403,70 @@ export default function EntrenadoresPage() {
               required
             />
           </Field>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Deporte" required error={errors.deporte}>
-              <Select
-                value={form.deporte}
-                onChange={(event) => cambiarDeporte(event.target.value)}
-                required
-              >
-                <option value="">Selecciona un deporte…</option>
-                {deportes.map((deporte) => (
-                  <option key={deporte.id} value={deporte.id}>
+          <Field
+            label="Deportes"
+            hint="Selecciona de 1 a 3 deportes."
+            required
+            error={errors.deportes}
+          >
+            <div className="grid gap-2 sm:grid-cols-2">
+              {deportes.map((deporte) => {
+                const seleccionado = form.deportes.includes(deporte.id);
+                return (
+                  <label
+                    key={deporte.id}
+                    className={cn(
+                      "flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-sm transition",
+                      seleccionado
+                        ? "border-orange-300 bg-orange-50/60 font-semibold text-slate-800"
+                        : "border-slate-200 text-slate-600 hover:border-orange-200"
+                    )}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={seleccionado}
+                      onChange={() => toggleDeporte(deporte.id)}
+                      className="h-4 w-4 rounded border-slate-300 text-orange-500 focus:ring-orange-500"
+                    />
                     {deporte.nombre}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <Field
-              label="Tipo de entrenamiento"
-              required
-              error={errors.tipo_entrenamiento}
-            >
-              <Select
-                value={form.tipo_entrenamiento}
-                onChange={(event) => setValue("tipo_entrenamiento", event.target.value)}
-              >
-                {TIPOS.map((tipo) => (
-                  <option key={tipo.value} value={tipo.value}>
-                    {tipo.label}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-          </div>
+                  </label>
+                );
+              })}
+            </div>
+          </Field>
+
+          <Field
+            label="Tipos de entrenamiento"
+            hint="Puedes seleccionar varios."
+            required
+            error={errors.tipos_entrenamiento}
+          >
+            <div className="grid gap-2 sm:grid-cols-2">
+              {tiposEntrenamiento.map((tipo) => {
+                const seleccionado = form.tipos_entrenamiento.includes(tipo.id);
+                return (
+                  <label
+                    key={tipo.id}
+                    className={cn(
+                      "flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-sm transition",
+                      seleccionado
+                        ? "border-orange-300 bg-orange-50/60 font-semibold text-slate-800"
+                        : "border-slate-200 text-slate-600 hover:border-orange-200"
+                    )}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={seleccionado}
+                      onChange={() => toggleTipo(tipo.id)}
+                      className="h-4 w-4 rounded border-slate-300 text-orange-500 focus:ring-orange-500"
+                    />
+                    {tipo.nombre}
+                  </label>
+                );
+              })}
+            </div>
+          </Field>
+
           <Field
             label="Equipo inicial"
             hint="Opcional. Puedes asignarlo después."
@@ -399,7 +475,7 @@ export default function EntrenadoresPage() {
             <Select
               value={form.equipo_inicial}
               onChange={(event) => setValue("equipo_inicial", event.target.value)}
-              disabled={!form.deporte || !equiposDeporte.length}
+              disabled={!form.deportes.length || !equiposDeporte.length}
             >
               <option value="">Sin equipo</option>
               {equiposDeporte.map((equipo) => (

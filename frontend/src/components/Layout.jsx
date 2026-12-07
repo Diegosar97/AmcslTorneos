@@ -5,7 +5,9 @@ import {
   ClipboardList,
   Home,
   LogOut,
+  Mail,
   Menu,
+  Settings2,
   ShieldCheck,
   Trophy,
   UserCircle2,
@@ -15,6 +17,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext.jsx";
 import { cn } from "./ui.jsx";
+import InactivityGuard from "./InactivityGuard.jsx";
 
 const ROL_LABEL = {
   ADMIN: "Admin",
@@ -26,7 +29,10 @@ const ROL_LABEL = {
 };
 
 const NAV_BY_ROLE = {
-  ADMIN: [{ to: "/catalogos", label: "Catálogos", icon: ClipboardList }],
+  ADMIN: [
+    { to: "/catalogos", label: "Catálogos", icon: ClipboardList },
+    { to: "/configuracion", label: "Configuración", icon: Settings2 },
+  ],
   ORGANIZADOR: [{ to: "/torneos", label: "Torneos", icon: Trophy }],
   DUENO: [
     { to: "/equipos", label: "Equipos", icon: ShieldCheck },
@@ -34,8 +40,16 @@ const NAV_BY_ROLE = {
     { to: "/entrenadores", label: "Entrenadores", icon: UserCog },
     { to: "/inscripciones", label: "Inscripciones", icon: ClipboardList },
   ],
-  ENTRENADOR: [{ to: "/jugadores", label: "Jugadores", icon: Users }],
-  JUGADOR: [{ to: "/invitaciones", label: "Invitaciones", icon: ClipboardList }],
+  ENTRENADOR: [
+    { to: "/jugadores", label: "Jugadores", icon: Users },
+    { to: "/convocatorias", label: "Convocatorias", icon: ClipboardList },
+    { to: "/invitaciones-entrenador", label: "Invitaciones", icon: Mail },
+    { to: "/perfil-entrenador", label: "Mi perfil", icon: UserCog },
+  ],
+  JUGADOR: [
+    { to: "/invitaciones", label: "Invitaciones", icon: ClipboardList },
+    { to: "/convocatorias", label: "Convocatorias", icon: ClipboardList },
+  ],
   ARBITRO: [],
 };
 
@@ -247,6 +261,8 @@ export default function Layout({ children }) {
           <span>Horas en zona Colombia (UTC−5)</span>
         </div>
       </footer>
+
+      <InactivityGuard />
     </div>
   );
 }

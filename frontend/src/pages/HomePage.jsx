@@ -5,6 +5,7 @@ import {
   CalendarDays,
   ClipboardList,
   Mail,
+  Settings2,
   Sparkles,
   Trophy,
   UserCog,
@@ -34,6 +35,12 @@ const ACTIONS = {
       title: "Catálogos",
       desc: "Deportes, posiciones, estadísticas, rangos y tipos de sesión.",
       icon: ClipboardList,
+    },
+    {
+      to: "/configuracion",
+      title: "Configuración",
+      desc: "Ajusta el tiempo de inactividad y parámetros generales.",
+      icon: Settings2,
     },
     {
       to: "/cuenta",
@@ -94,6 +101,24 @@ const ACTIONS = {
       title: "Mis jugadores",
       desc: "Jugadores de los equipos que diriges.",
       icon: Users,
+    },
+    {
+      to: "/convocatorias",
+      title: "Convocatorias",
+      desc: "Convoca jugadores para partidos y entrenamientos.",
+      icon: ClipboardList,
+    },
+    {
+      to: "/invitaciones-entrenador",
+      title: "Invitaciones de equipo",
+      desc: "Acepta o rechaza invitaciones para unirte al cuerpo técnico.",
+      icon: Mail,
+    },
+    {
+      to: "/perfil-entrenador",
+      title: "Mi perfil de entrenador",
+      desc: "Completa tus deportes, especialidades y experiencia.",
+      icon: UserCog,
     },
     {
       to: "/cuenta",
@@ -248,7 +273,7 @@ export default function HomePage() {
         </section>
       ) : null}
 
-      {["DUENO", "ORGANIZADOR"].includes(rolActivo) ? (
+      {["DUENO", "ORGANIZADOR", "ENTRENADOR"].includes(rolActivo) ? (
         <div className="mb-6">
           <NotificacionesPanel />
         </div>

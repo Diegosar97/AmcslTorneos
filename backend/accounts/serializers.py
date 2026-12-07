@@ -3,6 +3,8 @@ from django.contrib.auth import authenticate
 from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers
 
+from core.models import ConfiguracionSistema
+
 from .models import (
     Notificacion, OneTimeToken, Role, TokenPurpose, User,
     SELF_REGISTRABLE_ROLES, ROLE_CHOICES,
@@ -95,3 +97,28 @@ class NotificacionSerializer(serializers.ModelSerializer):
             "leida", "leida_en", "created_at",
         ]
         read_only_fields = fields
+
+
+class ConfiguracionSistemaSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ConfiguracionSistema
+        fields = [
+            "tiempo_inactividad_minutos",
+            "segundos_aviso_inactividad",
+            "actualizado_en",
+        ]
+        read_only_fields = ["actualizado_en"]
+
+    def validate_tiempo_inactividad_minutos(self, value):
+        if value > 1440:
+            raise serializers.ValidationError(
+                "El tiempo no puede superar 1440 minutos (24 horas)."
+            )
+        return value
+
+    def validate_segundos_aviso_inactividad(self, value):
+        if value < 1 or value > 50:
+            raise serializers.ValidationError(
+                "El aviso debe estar entre 1 y 50 segundos."
+            )
+        return value

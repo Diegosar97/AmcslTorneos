@@ -19,6 +19,7 @@ from .models import (
     EstadisticaPerfil,
     Posicion,
     RangoEdad,
+    TipoEntrenamiento,
     TipoSesionEntrenamiento,
 )
 from .serializers import (
@@ -27,6 +28,7 @@ from .serializers import (
     EstadisticaPerfilSerializer,
     PosicionSerializer,
     RangoEdadSerializer,
+    TipoEntrenamientoSerializer,
     TipoSesionEntrenamientoSerializer,
 )
 
@@ -84,7 +86,7 @@ class DeporteViewSet(CatalogoViewSetBase):
 
         return [
             lambda o: Equipo.objects.filter(deporte=o).exists(),
-            lambda o: Entrenador.objects.filter(deporte=o).exists(),
+            lambda o: Entrenador.objects.filter(deportes=o).exists(),
             lambda o: Jugador.objects.filter(deporte=o).exists(),
             lambda o: Torneo.objects.filter(deporte=o).exists(),
         ]
@@ -146,3 +148,13 @@ class TipoSesionEntrenamientoViewSet(CatalogoViewSetBase):
     queryset = TipoSesionEntrenamiento.objects.all().order_by("nombre")
     serializer_class = TipoSesionEntrenamientoSerializer
     usage_checks = []  # aún no hay entrenamientos en este MVP
+
+
+class TipoEntrenamientoViewSet(CatalogoViewSetBase):
+    queryset = TipoEntrenamiento.objects.all().order_by("nombre")
+    serializer_class = TipoEntrenamientoSerializer
+
+    @property
+    def usage_checks(self):
+        from equipos.models import Entrenador
+        return [lambda o: Entrenador.objects.filter(tipos_entrenamiento=o).exists()]
