@@ -57,6 +57,16 @@ class IsJugadorActivo(BasePermission):
         )
 
 
+class IsEntrenadorActivo(BasePermission):
+    message = "Se requiere el rol Entrenador activo."
+
+    def has_permission(self, request, view):
+        return bool(
+            request.user and request.user.is_authenticated
+            and _rol_activo(request) == ROLE_ENTRENADOR
+        )
+
+
 class ReadOnlyOrAdmin(BasePermission):
     """Lectura para autenticados; escritura sólo Admin."""
 

@@ -84,3 +84,42 @@ class SoftDeleteModel(TimeStampedModel):
         self.deleted_at = None
         self.deleted_by = None
         self.save(update_fields=["is_deleted", "deleted_at", "deleted_by", "updated_at"])
+
+
+class ConfiguracionSistema(models.Model):
+    """Configuración global editable por el Admin."""
+
+    tiempo_inactividad_minutos = models.PositiveIntegerField(
+        default=30,
+        help_text="Minutos de inactividad antes de cerrar la sesión. 0 desactiva.",
+    )
+    segundos_aviso_inactividad = models.PositiveSmallIntegerField(
+        default=30,
+        help_text="Segundos antes del cierre para mostrar el aviso. Máximo 50.",
+    )
+    actualizado_en = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "Configuración del sistema"
+        verbose_name_plural = "Configuración del sistema"
+
+    def save(self, *args, **kwargs):
+        self.pk = 1
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def get_solo(cls):
+        obj, _ = cls.objects.get_or_create(
+            pk=1,
+            defaults={
+                "tiempo_inactividad_minutos": 30,
+                "segundos_aviso_inactividad": 30,
+            },
+        )
+        return obj
+
+    def __str__(self):
+        return (
+            f"Inactividad: {self.tiempo_inactividad_minutos} min "
+            f"(aviso {self.segundos_aviso_inactividad} s)"
+        )

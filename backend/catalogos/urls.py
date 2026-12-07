@@ -9,5 +9,6 @@ router.register(r"estadisticas-perfil", views.EstadisticaPerfilViewSet)
 router.register(r"categorias-genero", views.CategoriaGeneroViewSet)
 router.register(r"rangos-edad", views.RangoEdadViewSet)
 router.register(r"tipos-sesion", views.TipoSesionEntrenamientoViewSet)
+router.register(r"tipos-entrenamiento", views.TipoEntrenamientoViewSet)
 
 urlpatterns = router.urls

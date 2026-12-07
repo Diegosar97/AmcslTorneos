@@ -6,6 +6,7 @@ from .models import (
     EstadisticaPerfil,
     Posicion,
     RangoEdad,
+    TipoEntrenamiento,
     TipoSesionEntrenamiento,
 )
 
@@ -42,3 +43,9 @@ class RangoEdadAdmin(admin.ModelAdmin):
 @admin.register(TipoSesionEntrenamiento)
 class TipoSesionEntrenamientoAdmin(admin.ModelAdmin):
     list_display = ("nombre", "is_active")
+
+
+@admin.register(TipoEntrenamiento)
+class TipoEntrenamientoAdmin(admin.ModelAdmin):
+    list_display = ("nombre", "is_active")
+    search_fields = ("nombre",)

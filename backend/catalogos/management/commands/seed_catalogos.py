@@ -11,6 +11,7 @@ from catalogos.models import (
     EstadisticaPerfil,
     Posicion,
     RangoEdad,
+    TipoEntrenamiento,
     TipoSesionEntrenamiento,
 )
 
@@ -83,5 +84,10 @@ class Command(BaseCommand):
         for t in ["Físico", "Técnico", "Táctico", "Partido de práctica"]:
             TipoSesionEntrenamiento.objects.get_or_create(nombre=t)
         self.stdout.write(self.style.SUCCESS("Tipos de sesión OK"))
+
+        # Tipos de entrenamiento (especialidades del entrenador)
+        for t in ["Físico", "Técnico", "Táctico", "Porteros", "Mental", "Readaptación"]:
+            TipoEntrenamiento.objects.get_or_create(nombre=t)
+        self.stdout.write(self.style.SUCCESS("Tipos de entrenamiento OK"))
 
         self.stdout.write(self.style.SUCCESS("\n✓ Catálogos base cargados."))

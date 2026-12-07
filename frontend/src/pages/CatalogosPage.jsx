@@ -145,6 +145,20 @@ const CATALOGOS = {
     ],
     defaults: { nombre: "", descripcion: "" },
   },
+  tiposEntrenamiento: {
+    label: "Tipos de entrenamiento",
+    endpoint: "/catalogos/tipos-entrenamiento/",
+    titleKey: "nombre",
+    columns: [
+      { key: "nombre", label: "Nombre" },
+      { key: "descripcion", label: "Descripción", muted: true },
+    ],
+    fields: [
+      { name: "nombre", label: "Nombre", required: true },
+      { name: "descripcion", label: "Descripción", type: "textarea" },
+    ],
+    defaults: { nombre: "", descripcion: "" },
+  },
 };
 
 function unwrap(data) {

@@ -22,6 +22,11 @@ import JugadoresPage from "./pages/JugadoresPage.jsx";
 import EntrenadoresPage from "./pages/EntrenadoresPage.jsx";
 import InvitacionesPage from "./pages/InvitacionesPage.jsx";
 import InscripcionesPage from "./pages/InscripcionesPage.jsx";
+import ConvocatoriasPage from "./pages/ConvocatoriasPage.jsx";
+import InvitacionesEntrenadorPage from "./pages/InvitacionesEntrenadorPage.jsx";
+import PerfilEntrenadorPage from "./pages/PerfilEntrenadorPage.jsx";
+import EntrenadorPublicoPage from "./pages/EntrenadorPublicoPage.jsx";
+import ConfiguracionPage from "./pages/ConfiguracionPage.jsx";
 
 import CatalogosPage from "./pages/CatalogosPage.jsx";
 
@@ -33,6 +38,7 @@ export default function App() {
       <Route path="/activar/:token" element={<ActivatePage />} />
       <Route path="/recuperar" element={<ForgotPasswordPage />} />
       <Route path="/reset/:token" element={<ResetPasswordPage />} />
+      <Route path="/entrenadores/:id" element={<EntrenadorPublicoPage />} />
 
       <Route
         path="/"
@@ -62,6 +68,17 @@ export default function App() {
           <RequireAuth role="ADMIN">
             <Layout>
               <CatalogosPage />
+            </Layout>
+          </RequireAuth>
+        }
+      />
+
+      <Route
+        path="/configuracion"
+        element={
+          <RequireAuth role="ADMIN">
+            <Layout>
+              <ConfiguracionPage />
             </Layout>
           </RequireAuth>
         }
@@ -165,6 +182,39 @@ export default function App() {
           <RequireAuth role="DUENO">
             <Layout>
               <InscripcionesPage />
+            </Layout>
+          </RequireAuth>
+        }
+      />
+
+      <Route
+        path="/convocatorias"
+        element={
+          <RequireAuth anyRole={["ENTRENADOR", "JUGADOR"]}>
+            <Layout>
+              <ConvocatoriasPage />
+            </Layout>
+          </RequireAuth>
+        }
+      />
+
+      <Route
+        path="/invitaciones-entrenador"
+        element={
+          <RequireAuth role="ENTRENADOR">
+            <Layout>
+              <InvitacionesEntrenadorPage />
+            </Layout>
+          </RequireAuth>
+        }
+      />
+
+      <Route
+        path="/perfil-entrenador"
+        element={
+          <RequireAuth role="ENTRENADOR">
+            <Layout>
+              <PerfilEntrenadorPage />
             </Layout>
           </RequireAuth>
         }
